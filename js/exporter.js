@@ -302,10 +302,16 @@
       }
 
       for (let ci = 0; ci < 4; ci++) {
-        const topPad = isBlended && ci === 1 ? 25 : 4;
-        pasteContain(ctx, imgMap, item[colKeys[ci]], [xs[ci] + 4, ry0 + topPad, xs[ci + 1] - 4, ry1 - 4], 4);
+        if (isBlended && (ci === 1 || ci === 2)) {
+          // Keep blended symbol box the exact same 76px height as normal rows (84 - 8)
+          const symBoxH = 76;
+          const symTop = ry0 + Math.floor((rh - symBoxH) / 2);
+          pasteContain(ctx, imgMap, item[colKeys[ci]], [xs[ci] + 4, symTop, xs[ci + 1] - 4, symTop + symBoxH], 4);
+        } else {
+          pasteContain(ctx, imgMap, item[colKeys[ci]], [xs[ci] + 4, ry0 + 4, xs[ci + 1] - 4, ry1 - 4], 4);
+        }
         if (isBlended && ci === 1) {
-          drawBlendedBadge(ctx, xs[ci] + 8, ry0 + 5);
+          drawBlendedBadge(ctx, xs[ci] + 8, ry0 + 6);
         }
         if (ci > 0) {
           drawLine(ctx, xs[ci], ry0 + 8, xs[ci], ry1 - 8, C.hairlineLight, 1.5);

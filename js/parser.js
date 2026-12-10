@@ -386,6 +386,41 @@
     return { width: cw, height: ch, data: out };
   }
 
+  /**
+   * Trim excess vertical whitespace from a tall blended symbol cell so its height
+   * matches a normal single-row symbol cell (keeping blended symbols the same visual size).
+   */
+  function trimVerticalToSymbolHeight(cell, targetH) {
+    const { width: w, height: h, data } = cell;
+    const desiredH = Math.round(targetH);
+    if (h <= desiredH + 4 || w < 6) return cell;
+
+    let minY = h;
+    let maxY = -1;
+    const xStart = Math.min(2, w - 1);
+    const xEnd = Math.max(xStart + 1, w - 2);
+    for (let y = 2; y < h - 2; y++) {
+      const rowOff = y * w;
+      for (let x = xStart; x < xEnd; x++) {
+        const p = (rowOff + x) * 4;
+        if (Math.min(data[p], data[p + 1], data[p + 2]) < 225) {
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          break;
+        }
+      }
+    }
+    if (maxY < minY) return cell;
+
+    const inkH = maxY - minY + 1;
+    const cropH = Math.min(h, Math.max(desiredH, inkH + 8));
+    const cy = Math.round((minY + maxY) / 2);
+    let y0 = cy - (cropH >> 1);
+    if (y0 < 0) y0 = 0;
+    if (y0 + cropH > h) y0 = h - cropH;
+    return cropRgba(cell, 0, y0, w, y0 + cropH);
+  }
+
   // Reusable canvas for fast cell PNG encoding
   let _encCanvas = null;
   let _encCtx = null;
@@ -608,9 +643,13 @@
           sy1 = Math.max(sy0 + 2, Math.min(sy1, height));
 
           const seqCell = cropRgba(img, xs[0] + xPad, sy0, Math.max(xs[0] + xPad + 2, xs[1] - Math.max(0, xPad - 1)), sy1);
-          const fabricCell = cropRgba(img, xs[1] + xPad, sy0, Math.max(xs[1] + xPad + 2, xs[2] - Math.max(0, xPad - 1)), sy1);
-          const chartCell = cropRgba(img, xs[2] + xPad, sy0, Math.max(xs[2] + xPad + 2, xs[3] - Math.max(0, xPad - 1)), sy1);
+          const rawFabricCell = cropRgba(img, xs[1] + xPad, sy0, Math.max(xs[1] + xPad + 2, xs[2] - Math.max(0, xPad - 1)), sy1);
+          const rawChartCell = cropRgba(img, xs[2] + xPad, sy0, Math.max(xs[2] + xPad + 2, xs[3] - Math.max(0, xPad - 1)), sy1);
           const dmcCell = cropRgba(img, xs[3] + xPad, sy0, Math.max(xs[3] + xPad + 2, xs[4] - Math.max(0, xPad - 1)), sy1);
+
+          const targetSymH = Math.max(12, globalSingleH - 2 * yPad);
+          const fabricCell = isBlended ? trimVerticalToSymbolHeight(rawFabricCell, targetSymH) : rawFabricCell;
+          const chartCell = isBlended ? trimVerticalToSymbolHeight(rawChartCell, targetSymH) : rawChartCell;
 
           if (isBlankSymbolCell(fabricCell)) {
             subCounter++;
