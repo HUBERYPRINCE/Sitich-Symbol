@@ -286,24 +286,28 @@
     `;
 
     let html = "";
+    const colLegend =
+      activeLayout === "vertical4"
+        ? "列序：序号 · 印布 · 图纸 · DMC"
+        : activeLayout === "compact2"
+        ? "行序：印布 · 序号"
+        : "行序：印布 · 序号 · 图纸 · DMC";
 
     // 1. Groups section
     if (file.groups.length > 0) {
       html += `<div class="section-box">`;
-      html += `<h2 class="section-title"><span class="section-bar"></span>同形状成组区（共 ${file.groups.length} 组）</h2>`;
+      html += `<div class="section-header"><h2 class="section-title">同形状成组 · ${file.groups.length} 组</h2><span class="section-legend">${colLegend}</span></div>`;
       if (activeLayout === "vertical4") {
         html += `<div class="grid-vertical4">`;
         for (const g of file.groups) {
-          const tag = g.tag ? ` · ${escapeHtml(g.tag)}` : "";
-          html += renderVertical4Card(`${g.group_id}（${g.count}色${tag}）`, g.items, file.header_urls, "");
+          html += renderVertical4Card(g.group_id, `${g.count} 色`, g.tag || "", g.items);
         }
         html += `</div>`;
       } else {
         html += `<div class="grid-strips">`;
         const compact = activeLayout === "compact2";
         for (const g of file.groups) {
-          const tag = g.tag ? ` · ${escapeHtml(g.tag)}` : "";
-          html += renderStripCard(`${g.group_id}（${g.count}色${tag}）`, g.items, compact, "");
+          html += renderStripCard(g.group_id, `${g.count} 色`, g.tag || "", g.items, compact);
         }
         html += `</div>`;
       }
@@ -313,19 +317,19 @@
     // 2. Singles section
     if (file.singles.length > 0) {
       html += `<div class="section-box">`;
-      html += `<h2 class="section-title"><span class="section-bar slate"></span>独立符号区（仅出现 1 次，共 ${file.singles.length} 色）</h2>`;
+      html += `<div class="section-header"><h2 class="section-title">独立符号 · ${file.singles.length} 色</h2></div>`;
       if (activeLayout === "vertical4") {
         html += `<div class="grid-vertical4">`;
         const nCols = Math.min(4, Math.max(1, Math.ceil(file.singles.length / 8)));
         const chunkSz = Math.ceil(file.singles.length / nCols);
         for (let i = 0; i < file.singles.length; i += chunkSz) {
           const chunk = file.singles.slice(i, i + chunkSz);
-          html += renderVertical4Card(`独立符号 ${i + 1}~${i + chunk.length}`, chunk, file.header_urls, "slate");
+          html += renderVertical4Card(`独立 ${i + 1}~${i + chunk.length}`, `${chunk.length} 色`, "", chunk);
         }
         html += `</div>`;
       } else {
         html += `<div class="grid-strips">`;
-        html += renderStripCard(`独立符号汇总（共 ${file.singles.length} 色）`, file.singles, activeLayout === "compact2", "slate");
+        html += renderStripCard("独立符号汇总", `${file.singles.length} 色`, "", file.singles, activeLayout === "compact2");
         html += `</div>`;
       }
       html += `</div>`;
@@ -334,28 +338,16 @@
     // 3. Secondary sub-table section (e.g. 印布勾边)
     if (file.sub_rows.length > 0) {
       html += `<div class="section-box">`;
-      html += `<h2 class="section-title"><span class="section-bar teal"></span>副表区（印布勾边 / 空白印布，共 ${file.sub_rows.length} 行）</h2>`;
+      html += `<div class="section-header"><h2 class="section-title">副表（印布勾边 / 空白印布）· ${file.sub_rows.length} 行</h2></div>`;
       html += `<div class="grid-vertical4">`;
-      html += renderVertical4Card(`副表（${file.sub_rows.length} 行）`, file.sub_rows, null, "teal");
+      html += renderVertical4Card("副表", `${file.sub_rows.length} 行`, "", file.sub_rows);
       html += `</div></div>`;
     }
 
     previewArea.innerHTML = html;
   }
 
-  function renderVertical4Card(title, items, headerUrls, headVariant) {
-    const hClass = headVariant ? ` ${headVariant}` : "";
-    let thead = `<thead><tr>`;
-    if (headerUrls) {
-      thead += `<th><img src="${headerUrls.seq_url}" alt="序号" /></th>`;
-      thead += `<th><img src="${headerUrls.fabric_url}" alt="印布全针" /></th>`;
-      thead += `<th><img src="${headerUrls.chart_url}" alt="图纸全针" /></th>`;
-      thead += `<th><img src="${headerUrls.dmc_url}" alt="DMC" /></th>`;
-    } else {
-      thead += `<th>序号</th><th>印布全针</th><th>图纸全针</th><th>DMC</th>`;
-    }
-    thead += `</tr></thead>`;
-
+  function renderVertical4Card(title, countLabel, tagText, items) {
     let tbody = `<tbody>`;
     for (const it of items) {
       const b = !!it.is_blended;
@@ -369,13 +361,18 @@
     tbody += `</tbody>`;
 
     return `<div class="v4-card">
-      <div class="v4-card-head${hClass}"><span>${escapeHtml(title)}</span></div>
-      <table class="v4-table">${thead}${tbody}</table>
+      <div class="v4-card-head">
+        <div class="card-title-left">
+          <span class="card-title-main">${escapeHtml(title)}</span>
+          ${tagText ? `<span class="card-title-tag">· ${escapeHtml(tagText)}</span>` : ""}
+        </div>
+        <span class="card-count-pill">${escapeHtml(countLabel)}</span>
+      </div>
+      <table class="v4-table">${tbody}</table>
     </div>`;
   }
 
-  function renderStripCard(title, items, compact, headVariant) {
-    const hClass = headVariant ? ` ${headVariant}` : "";
+  function renderStripCard(title, countLabel, tagText, items, compact) {
     const maxCols = 16;
     let bodyHtml = "";
     for (let start = 0; start < items.length; start += maxCols) {
@@ -391,7 +388,7 @@
           .join("") +
         `</tr>`;
       bodyHtml +=
-        `<tr class="sub-band">${compact ? "" : `<th class="row-lbl">序号</th>`}` +
+        `<tr>${compact ? "" : `<th class="row-lbl">序号</th>`}` +
         chunk
           .map((it) => {
             const b = !!it.is_blended;
@@ -407,7 +404,7 @@
             .join("") +
           `</tr>`;
         bodyHtml +=
-          `<tr class="sub-band"><th class="row-lbl">DMC</th>` +
+          `<tr><th class="row-lbl">DMC</th>` +
           chunk
             .map((it) => {
               const b = !!it.is_blended;
@@ -419,7 +416,13 @@
       bodyHtml += `</tbody></table>`;
     }
     return `<div class="strip-card">
-      <div class="strip-card-head${hClass}">${escapeHtml(title)}</div>
+      <div class="strip-card-head">
+        <div class="card-title-left">
+          <span class="card-title-main">${escapeHtml(title)}</span>
+          ${tagText ? `<span class="card-title-tag">· ${escapeHtml(tagText)}</span>` : ""}
+        </div>
+        <span class="card-count-pill">${escapeHtml(countLabel)}</span>
+      </div>
       <div class="strip-scroll">${bodyHtml}</div>
     </div>`;
   }

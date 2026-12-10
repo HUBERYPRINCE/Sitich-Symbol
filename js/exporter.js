@@ -1,6 +1,7 @@
 /**
  * High-resolution PNG, 300 DPI A4 PDF, and batch ZIP exporter for grouped symbol cards.
- * 1:1 pure-JS Canvas 2D + pdf-lib + JSZip port of python-version/core/exporter.py.
+ * iOS Minimalist print-optimized layout: removes redundant per-card column headers,
+ * uses clean Apple HIG typography, hairline dividers, soft pills, and generous breathing room.
  */
 (function (global) {
   "use strict";
@@ -26,14 +27,29 @@
     multi: "多页原尺寸",
   };
 
-  const FONT_FAMILY = '"Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
+  const FONT_FAMILY =
+    '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
 
-  function fontSpec(size, bold) {
-    return `${bold ? "700 " : "400 "}${size}px ${FONT_FAMILY}`;
-  }
+  // Apple HIG light neutral palette (print-friendly & ink-saving)
+  const C = {
+    bg: "#FFFFFF",
+    cardHeadBg: "#F9F9FB",
+    pillBg: "#EFEFF4",
+    pillText: "#3A3A3C",
+    textPrimary: "#1D1D1F",
+    textSecondary: "#6E6E73",
+    textMuted: "#86868B",
+    border: "#DCDCE0",
+    hairline: "#ECECF0",
+    hairlineLight: "#F2F2F7",
+    accentBlue: "#007AFF",
+    accentTeal: "#0E7490",
+    blendBg: "#FFFDF4",
+    blendBadge: "#FF9F0A",
+  };
 
-  function rgb(r, g, b) {
-    return `rgb(${r},${g},${b})`;
+  function fontSpec(size, weight = 400) {
+    return `${weight} ${size}px ${FONT_FAMILY}`;
   }
 
   function createCanvas(w, h, fillWhite = true) {
@@ -44,13 +60,28 @@
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     if (fillWhite) {
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = C.bg;
       ctx.fillRect(0, 0, c.width, c.height);
     }
     return { canvas: c, ctx };
   }
 
-  function drawLine(ctx, x0, y0, x1, y1, color, width = 2) {
+  function traceRoundedRect(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+  }
+
+  function drawLine(ctx, x0, y0, x1, y1, color, width = 1.5) {
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
@@ -61,30 +92,38 @@
     ctx.restore();
   }
 
-  function drawRectOutline(ctx, x, y, w, h, color, width = 2) {
+  function drawRoundedRectFill(ctx, x, y, w, h, r, color) {
+    ctx.save();
+    ctx.fillStyle = color;
+    traceRoundedRect(ctx, x, y, w, h, r);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawRoundedRectStroke(ctx, x, y, w, h, r, color, width = 2) {
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     const half = width / 2;
-    ctx.strokeRect(x + half, y + half, Math.max(0, w - width), Math.max(0, h - width));
+    traceRoundedRect(ctx, x + half, y + half, Math.max(0, w - width), Math.max(0, h - width), Math.max(0, r - half));
+    ctx.stroke();
     ctx.restore();
   }
 
-  function drawRoundedRectFill(ctx, x, y, w, h, r, color) {
+  function drawPill(ctx, rightX, centerY, text, bgColor = C.pillBg, textColor = C.pillText, fontSize = 18) {
     ctx.save();
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
-    ctx.fill();
+    ctx.font = fontSpec(fontSize, 600);
+    const tw = ctx.measureText(text).width;
+    const padX = 14;
+    const ph = Math.round(fontSize * 1.6);
+    const pw = Math.round(tw + padX * 2);
+    const x = rightX - pw;
+    const y = Math.round(centerY - ph / 2);
+    drawRoundedRectFill(ctx, x, y, pw, ph, ph / 2, bgColor);
+    ctx.fillStyle = textColor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + pw / 2, centerY + 1);
     ctx.restore();
   }
 
@@ -93,9 +132,9 @@
     if (!PAGE_MODE_LABELS[pageMode]) throw new Error(`不支持的分页模式: ${pageMode}`);
     const [pageW, pageH] = orientation === "portrait" ? A4_PORTRAIT_PX : A4_LANDSCAPE_PX;
     const [ptW, ptH] = orientation === "portrait" ? A4_PORTRAIT_PT : A4_LANDSCAPE_PT;
-    const marginX = pageMode === "single" ? 64 : 80;
-    const marginTop = pageMode === "single" ? 56 : 70;
-    const marginBottom = pageMode === "single" ? 56 : 90;
+    const marginX = pageMode === "single" ? 72 : 84;
+    const marginTop = pageMode === "single" ? 64 : 76;
+    const marginBottom = pageMode === "single" ? 64 : 92;
     return { pageW, pageH, ptW, ptH, marginX, marginTop, marginBottom };
   }
 
@@ -114,11 +153,6 @@
 
   async function preloadImages(result) {
     const urls = new Set();
-    if (result.header_urls) {
-      for (const k of ["seq_url", "fabric_url", "chart_url", "dmc_url"]) {
-        if (result.header_urls[k]) urls.add(result.header_urls[k]);
-      }
-    }
     const collectItems = (items) => {
       for (const it of items || []) {
         for (const k of ["seq_url", "fabric_url", "chart_url", "dmc_url"]) {
@@ -131,9 +165,8 @@
     collectItems(result.sub_rows);
 
     const imgMap = new Map();
-    const list = Array.from(urls);
     await Promise.all(
-      list.map(
+      Array.from(urls).map(
         (url) =>
           new Promise((resolve, reject) => {
             const img = new Image();
@@ -149,7 +182,7 @@
     return imgMap;
   }
 
-  function pasteContain(ctx, imgMap, url, box, pad = 4) {
+  function pasteContain(ctx, imgMap, url, box, pad = 6) {
     const img = imgMap.get(url);
     if (!img) return;
     const [x0, y0, x1, y1] = box;
@@ -166,99 +199,95 @@
   }
 
   function renderBanner(title, subtitle, width) {
-    const h = 140;
-    const { canvas, ctx } = createCanvas(width, h, false);
-    ctx.fillStyle = rgb(247, 250, 253);
-    ctx.fillRect(0, 0, width, h);
-    drawRectOutline(ctx, 0, 0, width, h, rgb(196, 214, 235), 2);
-    ctx.fillStyle = rgb(37, 99, 235);
-    ctx.fillRect(0, 0, 14, h);
+    const h = 114;
+    const { canvas, ctx } = createCanvas(width, h, true);
 
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
-    ctx.font = fontSpec(44, true);
-    ctx.fillStyle = rgb(15, 23, 42);
-    ctx.fillText(title, 38, 24);
+    ctx.font = fontSpec(42, 700);
+    ctx.fillStyle = C.textPrimary;
+    ctx.fillText(title, 4, 8);
 
-    ctx.font = fontSpec(27, false);
-    ctx.fillStyle = rgb(71, 85, 105);
-    ctx.fillText(subtitle, 38, 86);
+    ctx.font = fontSpec(24, 400);
+    ctx.fillStyle = C.textSecondary;
+    ctx.fillText(subtitle, 4, 66);
+
+    drawLine(ctx, 0, h - 1, width, h - 1, C.border, 2);
     return canvas;
   }
 
-  function renderSectionHeading(text, accent = [37, 99, 235], width = 2320) {
-    const h = 62;
+  function renderSectionHeading(text, width = 2320) {
+    const h = 48;
     const { canvas, ctx } = createCanvas(width, h, true);
-    ctx.fillStyle = rgb(accent[0], accent[1], accent[2]);
-    ctx.fillRect(0, 14, 10, 34);
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    ctx.font = fontSpec(30, true);
-    ctx.fillStyle = rgb(30, 41, 59);
-    ctx.fillText(text, 24, 31);
-    drawLine(ctx, 0, h - 1, width, h - 1, rgb(226, 232, 240), 2);
+    ctx.font = fontSpec(26, 600);
+    ctx.fillStyle = C.textSecondary;
+    ctx.fillText(text, 4, h / 2 + 2);
     return canvas;
   }
 
   function drawBlendedBadge(ctx, x, y) {
-    const bw = 44;
-    const bh = 21;
-    drawRoundedRectFill(ctx, x, y, bw, bh, 5, rgb(217, 119, 6));
+    const bw = 42;
+    const bh = 20;
+    drawRoundedRectFill(ctx, x, y, bw, bh, bh / 2, C.blendBadge);
     ctx.save();
-    ctx.font = fontSpec(14, true);
-    ctx.fillStyle = "#ffffff";
+    ctx.font = fontSpec(13, 600);
+    ctx.fillStyle = "#FFFFFF";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("合股", x + bw / 2, y + bh / 2 + 1);
     ctx.restore();
   }
 
-  function buildVertical4Card(cardTitle, items, imgMap, cardW = 556, accent = [43, 108, 176], headerUrls = null) {
-    const titleH = 48;
-    const hdrH = 56;
-    const rowHeights = items.map((it) => (it.is_blended ? 148 : 88));
-    const colWs = [108, 138, 138, cardW - 108 - 138 - 138];
-    const totalH = titleH + hdrH + rowHeights.reduce((a, b) => a + b, 0) + 2;
+  /**
+   * Minimalist iOS-style 4-column card:
+   * - Clean light header with group title + muted tag + count pill
+   * - NO redundant per-card "序号 / 印布全针 / 图纸全针 / DMC" header row
+   * - Rounded corners, subtle hairline dividers, crisp whitespace
+   */
+  function buildVertical4Card(cardTitle, countLabel, tagText, items, imgMap, cardW = 544) {
+    const radius = 16;
+    const titleH = 50;
+    const rowHeights = items.map((it) => (it.is_blended ? 142 : 84));
+    const colWs = [104, 134, 134, cardW - 104 - 134 - 134];
+    const totalH = titleH + rowHeights.reduce((a, b) => a + b, 0) + 4;
 
     const { canvas, ctx } = createCanvas(cardW, totalH, true);
 
-    // Title bar
-    ctx.fillStyle = rgb(accent[0], accent[1], accent[2]);
+    // Clip all interior fills cleanly to rounded card shape
+    ctx.save();
+    traceRoundedRect(ctx, 1, 1, cardW - 2, totalH - 2, radius);
+    ctx.clip();
+
+    // Subtle iOS grouped header
+    ctx.fillStyle = C.cardHeadBg;
     ctx.fillRect(0, 0, cardW, titleH);
-    ctx.font = fontSpec(24, true);
-    ctx.fillStyle = "#ffffff";
+
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(cardTitle, 16, titleH / 2);
+    ctx.font = fontSpec(22, 600);
+    ctx.fillStyle = C.textPrimary;
+    ctx.fillText(cardTitle, 18, titleH / 2 + 1);
 
-    // Header row
-    const yHdr = titleH;
-    ctx.fillStyle = rgb(59, 130, 206);
-    ctx.fillRect(0, yHdr, cardW, hdrH);
-    const xs = [0];
-    for (const cw of colWs) xs.push(xs[xs.length - 1] + cw);
-
-    const hdrKeys = ["seq_url", "fabric_url", "chart_url", "dmc_url"];
-    const hdrLabels = ["序号", "印布全针", "图纸全针", "DMC"];
-    ctx.font = fontSpec(21, true);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    for (let ci = 0; ci < 4; ci++) {
-      const cx0 = xs[ci];
-      const cx1 = xs[ci + 1];
-      if (headerUrls && headerUrls[hdrKeys[ci]]) {
-        pasteContain(ctx, imgMap, headerUrls[hdrKeys[ci]], [cx0 + 1, yHdr + 1, cx1 - 1, yHdr + hdrH - 1], 2);
-      } else {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(hdrLabels[ci], (cx0 + cx1) / 2, yHdr + hdrH / 2);
-      }
-      if (ci > 0) {
-        drawLine(ctx, cx0, yHdr, cx0, totalH - 1, rgb(180, 198, 218), 2);
-      }
+    if (tagText) {
+      const titleW = ctx.measureText(cardTitle).width;
+      ctx.font = fontSpec(19, 400);
+      ctx.fillStyle = C.textMuted;
+      ctx.fillText(`· ${tagText}`, 18 + titleW + 8, titleH / 2 + 1);
     }
 
-    // Data rows
-    let ryCur = yHdr + hdrH;
+    if (countLabel) {
+      drawPill(ctx, cardW - 16, titleH / 2 + 1, countLabel, C.pillBg, C.pillText, 17);
+    }
+
+    drawLine(ctx, 0, titleH, cardW, titleH, C.hairline, 1.5);
+
+    const xs = [0];
+    for (const cw of colWs) xs.push(xs[xs.length - 1] + cw);
+    const colKeys = ["seq_url", "fabric_url", "chart_url", "dmc_url"];
+
+    let ryCur = titleH;
     for (let ri = 0; ri < items.length; ri++) {
       const item = items[ri];
       const rh = rowHeights[ri];
@@ -266,35 +295,41 @@
       const ry1 = ry0 + rh;
       ryCur = ry1;
       const isBlended = !!item.is_blended;
-      ctx.fillStyle = isBlended
-        ? rgb(255, 251, 235)
-        : ri % 2 === 1
-        ? rgb(244, 249, 255)
-        : "#ffffff";
-      ctx.fillRect(1, ry0, cardW - 2, rh);
+
+      if (isBlended) {
+        ctx.fillStyle = C.blendBg;
+        ctx.fillRect(0, ry0, cardW, rh);
+      }
 
       for (let ci = 0; ci < 4; ci++) {
-        const key = hdrKeys[ci];
-        const topPad = isBlended && ci === 1 ? 26 : 2;
-        pasteContain(ctx, imgMap, item[key], [xs[ci] + 2, ry0 + topPad, xs[ci + 1] - 2, ry1 - 2], 3);
+        const topPad = isBlended && ci === 1 ? 25 : 4;
+        pasteContain(ctx, imgMap, item[colKeys[ci]], [xs[ci] + 4, ry0 + topPad, xs[ci + 1] - 4, ry1 - 4], 4);
         if (isBlended && ci === 1) {
-          drawBlendedBadge(ctx, xs[ci] + 6, ry0 + 4);
+          drawBlendedBadge(ctx, xs[ci] + 8, ry0 + 5);
         }
         if (ci > 0) {
-          drawLine(ctx, xs[ci], ry0, xs[ci], ry1, rgb(203, 213, 225), 2);
+          drawLine(ctx, xs[ci], ry0 + 8, xs[ci], ry1 - 8, C.hairlineLight, 1.5);
         }
       }
-      drawLine(ctx, 0, ry0, cardW, ry0, rgb(203, 213, 225), 2);
+
+      if (ri > 0) {
+        drawLine(ctx, 14, ry0, cardW - 14, ry0, C.hairline, 1.5);
+      }
     }
 
-    drawRectOutline(ctx, 0, 0, cardW, totalH, rgb(100, 116, 139), 3);
+    ctx.restore();
+    drawRoundedRectStroke(ctx, 0, 0, cardW, totalH, radius, C.border, 2);
     return canvas;
   }
 
-  function buildHorizontalCard(cardTitle, items, imgMap, compact = false, maxColsPerStrip = 18, accent = [43, 108, 176]) {
-    const titleH = 42;
-    const labelW = compact ? 0 : 78;
-    const colW = compact ? 114 : 112;
+  /**
+   * Minimalist iOS-style horizontal strip card (compact 2-row or full 4-row).
+   */
+  function buildHorizontalCard(cardTitle, countLabel, tagText, items, imgMap, compact = false, maxColsPerStrip = 18) {
+    const radius = 16;
+    const titleH = 48;
+    const labelW = compact ? 0 : 72;
+    const colW = compact ? 110 : 108;
     const rowKeys = compact ? ["fabric_url", "seq_url"] : ["fabric_url", "seq_url", "chart_url", "dmc_url"];
     const rowLabels = compact ? [] : ["印布", "序号", "图纸", "DMC"];
 
@@ -305,32 +340,49 @@
     const maxCols = Math.max(...chunks.map((c) => c.length));
     const chunkRowHeights = chunks.map((chunk) => {
       const hasBlend = chunk.some((it) => it.is_blended);
-      if (compact) return [hasBlend ? 132 : 110, hasBlend ? 116 : 74];
+      if (compact) return [hasBlend ? 128 : 104, hasBlend ? 112 : 68];
       return [
-        hasBlend ? 128 : 104,
-        hasBlend ? 116 : 72,
-        hasBlend ? 108 : 104,
-        hasBlend ? 116 : 72,
+        hasBlend ? 124 : 98,
+        hasBlend ? 112 : 66,
+        hasBlend ? 104 : 98,
+        hasBlend ? 112 : 66,
       ];
     });
 
-    const cardW = labelW + maxCols * colW + 2;
+    const cardW = Math.max(240, labelW + maxCols * colW + 4);
     const totalH =
       titleH +
       chunkRowHeights.reduce((sum, rhl) => sum + rhl.reduce((a, b) => a + b, 0), 0) +
-      Math.max(0, chunks.length - 1) * 8 +
-      2;
+      Math.max(0, chunks.length - 1) * 10 +
+      4;
 
     const { canvas, ctx } = createCanvas(cardW, totalH, true);
 
-    // Header bar
-    ctx.fillStyle = rgb(accent[0], accent[1], accent[2]);
+    ctx.save();
+    traceRoundedRect(ctx, 1, 1, cardW - 2, totalH - 2, radius);
+    ctx.clip();
+
+    // Subtle header
+    ctx.fillStyle = C.cardHeadBg;
     ctx.fillRect(0, 0, cardW, titleH);
-    ctx.font = fontSpec(22, true);
-    ctx.fillStyle = "#ffffff";
+
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(cardTitle, 14, titleH / 2);
+    ctx.font = fontSpec(21, 600);
+    ctx.fillStyle = C.textPrimary;
+    ctx.fillText(cardTitle, 18, titleH / 2 + 1);
+
+    if (tagText) {
+      const titleW = ctx.measureText(cardTitle).width;
+      ctx.font = fontSpec(18, 400);
+      ctx.fillStyle = C.textMuted;
+      ctx.fillText(`· ${tagText}`, 18 + titleW + 8, titleH / 2 + 1);
+    }
+
+    if (countLabel) {
+      drawPill(ctx, cardW - 14, titleH / 2 + 1, countLabel, C.pillBg, C.pillText, 16);
+    }
+    drawLine(ctx, 0, titleH, cardW, titleH, C.hairline, 1.5);
 
     let sy0 = titleH;
     for (let chIdx = 0; chIdx < chunks.length; chIdx++) {
@@ -347,14 +399,14 @@
         yCur = ry1;
 
         if (!compact) {
-          ctx.fillStyle = rgb(239, 246, 255);
-          ctx.fillRect(1, ry0, labelW - 1, rh);
-          ctx.font = fontSpec(20, true);
-          ctx.fillStyle = rgb(30, 58, 138);
+          ctx.fillStyle = C.cardHeadBg;
+          ctx.fillRect(0, ry0, labelW, rh);
+          ctx.font = fontSpec(18, 500);
+          ctx.fillStyle = C.textMuted;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(rowLabels[rIdx], 1 + labelW / 2, ry0 + rh / 2);
-          drawLine(ctx, labelW, ry0, labelW, ry1, rgb(148, 163, 184), 2);
+          ctx.fillText(rowLabels[rIdx], labelW / 2, ry0 + rh / 2 + 1);
+          drawLine(ctx, labelW, ry0, labelW, ry1, C.hairline, 1.5);
         }
 
         for (let cIdx = 0; cIdx < chunk.length; cIdx++) {
@@ -362,28 +414,32 @@
           const cx0 = labelW + cIdx * colW;
           const cx1 = cx0 + colW;
           const isBlended = !!item.is_blended;
-          ctx.fillStyle = isBlended
-            ? rgb(255, 251, 235)
-            : rIdx === 1 || rIdx === 3
-            ? rgb(248, 250, 252)
-            : "#ffffff";
-          ctx.fillRect(cx0 + 1, ry0 + 1, colW - 2, rh - 2);
-
-          const topPad = isBlended && rIdx === 0 ? 25 : 2;
-          pasteContain(ctx, imgMap, item[rKey], [cx0 + 2, ry0 + topPad, cx1 - 2, ry1 - 2], 4);
-          if (isBlended && rIdx === 0) {
-            drawBlendedBadge(ctx, cx0 + Math.floor((colW - 44) / 2), ry0 + 4);
+          if (isBlended) {
+            ctx.fillStyle = C.blendBg;
+            ctx.fillRect(cx0 + 1, ry0 + 1, colW - 2, rh - 2);
           }
-          drawLine(ctx, cx0, sy0, cx0, sy0 + stripH, rgb(148, 163, 184), 2);
-          drawLine(ctx, cx1, sy0, cx1, sy0 + stripH, rgb(148, 163, 184), 2);
+
+          const topPad = isBlended && rIdx === 0 ? 24 : 3;
+          pasteContain(ctx, imgMap, item[rKey], [cx0 + 4, ry0 + topPad, cx1 - 4, ry1 - 3], 4);
+          if (isBlended && rIdx === 0) {
+            drawBlendedBadge(ctx, cx0 + Math.floor((colW - 42) / 2), ry0 + 4);
+          }
+          if (cIdx > 0) {
+            drawLine(ctx, cx0, sy0 + 6, cx0, sy0 + stripH - 6, C.hairlineLight, 1.5);
+          }
         }
-        drawLine(ctx, 0, ry0, cardW, ry0, rgb(148, 163, 184), 2);
+        if (rIdx > 0) {
+          drawLine(ctx, 0, ry0, cardW, ry0, C.hairline, 1.5);
+        }
       }
-      drawLine(ctx, 0, sy0 + stripH, cardW, sy0 + stripH, rgb(100, 116, 139), 2);
-      sy0 += stripH + 8;
+      if (chIdx < chunks.length - 1) {
+        drawLine(ctx, 0, sy0 + stripH, cardW, sy0 + stripH, C.border, 1.5);
+      }
+      sy0 += stripH + 10;
     }
 
-    drawRectOutline(ctx, 0, 0, cardW, totalH, rgb(71, 85, 105), 3);
+    ctx.restore();
+    drawRoundedRectStroke(ctx, 0, 0, cardW, totalH, radius, C.border, 2);
     return canvas;
   }
 
@@ -442,7 +498,7 @@
     return rowHeights;
   }
 
-  function packCardsMasonry(cards, nCols, gapX = 24, gapY = 22) {
+  function packCardsMasonry(cards, nCols, gapX = 26, gapY = 24) {
     if (!cards.length) return createCanvas(1, 1, true).canvas;
     const colW = cards[0].width;
     const colHeights = new Array(nCols).fill(0);
@@ -469,7 +525,7 @@
     return canvas;
   }
 
-  function simulateMasonryHeight(cardHeights, nCols, gapY = 22) {
+  function simulateMasonryHeight(cardHeights, nCols, gapY = 24) {
     if (!cardHeights.length) return 0;
     const colHeights = new Array(nCols).fill(0);
     for (const ch of cardHeights) {
@@ -483,57 +539,53 @@
     return Math.max(...colHeights);
   }
 
-  function formatBannerSubtitle(totalMain, blendedCount, groupCount, singleCount, subCount, layout, pageTag) {
+  function formatBannerSubtitle(totalMain, blendedCount, groupCount, singleCount, subCount, layout) {
+    const colOrder =
+      layout === "vertical4"
+        ? "列序：序号 / 印布 / 图纸 / DMC"
+        : layout === "compact2"
+        ? "行序：印布 / 序号"
+        : "行序：印布 / 序号 / 图纸 / DMC";
     return (
-      `主表共 ${totalMain} 色` +
-      (blendedCount ? `（含合股 ${blendedCount} 色）` : "") +
-      `  |  同形状成组 ${groupCount} 组  |  独立符号 ${singleCount} 个` +
-      (subCount ? `  |  副表 ${subCount} 行` : "") +
-      `  |  版式：${LAYOUT_LABELS[layout]}（${pageTag}）`
+      `共 ${totalMain} 色` +
+      (blendedCount ? `（合股 ${blendedCount}）` : "") +
+      `  ·  同形 ${groupCount} 组  ·  独立 ${singleCount} 色` +
+      (subCount ? `  ·  副表 ${subCount} 行` : "") +
+      `  ·  ${colOrder}`
     );
   }
 
-  function buildLayoutBlocks(result, imgMap, layout, contentW, orientation, pageMode) {
+  function buildLayoutBlocks(result, imgMap, layout, contentW, orientation) {
     if (!LAYOUT_LABELS[layout]) throw new Error(`不支持的排版模式: ${layout}`);
     const stem = getStem(result.filename);
     const groups = result.groups || [];
     const singles = result.singles || [];
     const subRows = result.sub_rows || [];
-    const headerUrls = result.header_urls || null;
     const totalMain = groups.reduce((s, g) => s + g.count, 0) + singles.length;
     const blendedCount =
       groups.reduce((s, g) => s + g.items.filter((it) => it.is_blended).length, 0) +
       singles.filter((it) => it.is_blended).length;
     const maxColsStrip = orientation === "landscape" ? 22 : 18;
-    const v4Cols = Math.max(1, Math.floor((contentW + 28) / (556 + 28)));
+    const cardW = 544;
+    const v4Cols = Math.max(1, Math.floor((contentW + 28) / (cardW + 28)));
 
     const blocks = [];
     blocks.push([
       renderBanner(
-        `${stem} · 印布全针符号归类`,
-        formatBannerSubtitle(
-          totalMain,
-          blendedCount,
-          groups.length,
-          singles.length,
-          subRows.length,
-          layout,
-          `${PAGE_MODE_LABELS[pageMode]}·${ORIENTATION_LABELS[orientation]}`
-        ),
+        `${stem} · 印布符号归类`,
+        formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout),
         contentW
       ),
       true,
     ]);
 
     if (groups.length > 0) {
-      blocks.push([renderSectionHeading(`同形状成组区（共 ${groups.length} 组）`, [37, 99, 235], contentW), true]);
+      blocks.push([renderSectionHeading(`同形状成组 · ${groups.length} 组`, contentW), true]);
       const groupCards = groups.map((g) => {
-        const tagStr = g.tag ? ` · ${g.tag}` : "";
-        const title = `${g.group_id}（${g.count}色${tagStr}）`;
         if (layout === "vertical4") {
-          return buildVertical4Card(title, g.items, imgMap, 556, [43, 108, 176], headerUrls);
+          return buildVertical4Card(g.group_id, `${g.count} 色`, g.tag || "", g.items, imgMap, cardW);
         }
-        return buildHorizontalCard(title, g.items, imgMap, layout === "compact2", maxColsStrip, [43, 108, 176]);
+        return buildHorizontalCard(g.group_id, `${g.count} 色`, g.tag || "", g.items, imgMap, layout === "compact2", maxColsStrip);
       });
       const rowGap = layout === "vertical4" ? 28 : 26;
       for (const rowImg of packCardsIntoRows(groupCards, contentW, rowGap)) {
@@ -542,10 +594,7 @@
     }
 
     if (singles.length > 0) {
-      blocks.push([
-        renderSectionHeading(`独立符号区（仅出现 1 次，共 ${singles.length} 色）`, [100, 116, 139], contentW),
-        true,
-      ]);
+      blocks.push([renderSectionHeading(`独立符号 · ${singles.length} 色`, contentW), true]);
       if (layout === "vertical4") {
         const nCols = Math.min(v4Cols, Math.max(1, Math.floor((singles.length + 5) / 6)));
         const chunkSz = Math.ceil(singles.length / nCols);
@@ -553,14 +602,7 @@
         for (let idx = 0; idx < singles.length; idx += chunkSz) {
           const chunk = singles.slice(idx, idx + chunkSz);
           singleCards.push(
-            buildVertical4Card(
-              `独立符号 ${idx + 1}~${idx + chunk.length}`,
-              chunk,
-              imgMap,
-              556,
-              [71, 85, 105],
-              headerUrls
-            )
+            buildVertical4Card(`独立 ${idx + 1}~${idx + chunk.length}`, `${chunk.length} 色`, "", chunk, imgMap, cardW)
           );
         }
         for (const rowImg of packCardsIntoRows(singleCards, contentW, 28)) {
@@ -568,26 +610,21 @@
         }
       } else {
         const card = buildHorizontalCard(
-          `独立符号汇总（共 ${singles.length} 色）`,
+          "独立符号汇总",
+          `${singles.length} 色`,
+          "",
           singles,
           imgMap,
           layout === "compact2",
-          maxColsStrip,
-          [71, 85, 105]
+          maxColsStrip
         );
         blocks.push([card, false]);
       }
     }
 
     if (subRows.length > 0) {
-      blocks.push([
-        renderSectionHeading(`副表区（印布勾边 / 空白印布，共 ${subRows.length} 行）`, [14, 116, 144], contentW),
-        true,
-      ]);
-      blocks.push([
-        buildVertical4Card(`副表（${subRows.length} 行）`, subRows, imgMap, 556, [14, 116, 144], null),
-        false,
-      ]);
+      blocks.push([renderSectionHeading(`副表（印布勾边 / 空白印布）· ${subRows.length} 行`, contentW), true]);
+      blocks.push([buildVertical4Card("副表", `${subRows.length} 行`, "", subRows, imgMap, cardW), false]);
     }
 
     return blocks;
@@ -603,37 +640,34 @@
     const groups = result.groups || [];
     const singles = result.singles || [];
     const subRows = result.sub_rows || [];
-    const headerUrls = result.header_urls || null;
     const totalMain = groups.reduce((s, g) => s + g.count, 0) + singles.length;
     const blendedCount =
       groups.reduce((s, g) => s + g.items.filter((it) => it.is_blended).length, 0) +
       singles.filter((it) => it.is_blended).length;
 
-    const bannerH = 140;
-    const headingH = 62;
-    const vGap = 22;
-    const gapX = 24;
+    const bannerH = 114;
+    const headingH = 48;
+    const vGap = 24;
+    const gapX = 26;
+    const cardW = 544;
     const maxColsStrip = orientation === "landscape" ? 22 : 18;
 
     const groupCards = groups.map((g) => {
-      const tagStr = g.tag ? ` · ${g.tag}` : "";
-      const title = `${g.group_id}（${g.count}色${tagStr}）`;
       if (layout === "vertical4") {
-        return buildVertical4Card(title, g.items, imgMap, 556, [43, 108, 176], headerUrls);
+        return buildVertical4Card(g.group_id, `${g.count} 色`, g.tag || "", g.items, imgMap, cardW);
       }
-      return buildHorizontalCard(title, g.items, imgMap, layout === "compact2", maxColsStrip, [43, 108, 176]);
+      return buildHorizontalCard(g.group_id, `${g.count} 色`, g.tag || "", g.items, imgMap, layout === "compact2", maxColsStrip);
     });
 
     const subCard =
       subRows.length > 0
-        ? buildVertical4Card(`副表（${subRows.length} 行）`, subRows, imgMap, 556, [14, 116, 144], null)
+        ? buildVertical4Card("副表", `${subRows.length} 行`, "", subRows, imgMap, cardW)
         : null;
 
     const virtualSections = [];
     let wV = usableW;
 
     if (layout === "vertical4") {
-      const cardW = 556;
       const groupHeights = groupCards.map((c) => c.height);
       const minCols = groupCards.length >= 3 ? 3 : Math.max(1, groupCards.length);
       const maxCols = Math.min(9, Math.max(minCols, groupCards.length));
@@ -655,14 +689,7 @@
           for (let idx = 0; idx < singles.length; idx += chunkSz) {
             const chunk = singles.slice(idx, idx + chunkSz);
             singleCardsCand.push(
-              buildVertical4Card(
-                `独立符号 ${idx + 1}~${idx + chunk.length}`,
-                chunk,
-                imgMap,
-                cardW,
-                [71, 85, 105],
-                headerUrls
-              )
+              buildVertical4Card(`独立 ${idx + 1}~${idx + chunk.length}`, `${chunk.length} 色`, "", chunk, imgMap, cardW)
             );
           }
           const sRows = simulateRowPackHeights(
@@ -688,46 +715,27 @@
       wV = bestCfg.wV;
       virtualSections.push(
         renderBanner(
-          `${stem} · 印布全针符号归类`,
-          formatBannerSubtitle(
-            totalMain,
-            blendedCount,
-            groups.length,
-            singles.length,
-            subRows.length,
-            layout,
-            `单页${ORIENTATION_LABELS[orientation]}`
-          ),
+          `${stem} · 印布符号归类`,
+          formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout),
           wV
         )
       );
       if (groupCards.length > 0) {
-        virtualSections.push(renderSectionHeading(`同形状成组区（共 ${groups.length} 组）`, [37, 99, 235], wV));
+        virtualSections.push(renderSectionHeading(`同形状成组 · ${groups.length} 组`, wV));
         virtualSections.push(packCardsMasonry(groupCards, bestCfg.nCols, gapX, vGap));
       }
       if (bestCfg.singleCards.length > 0) {
-        virtualSections.push(
-          renderSectionHeading(`独立符号区（仅出现 1 次，共 ${singles.length} 色）`, [100, 116, 139], wV)
-        );
+        virtualSections.push(renderSectionHeading(`独立符号 · ${singles.length} 色`, wV));
         virtualSections.push(...packCardsIntoRows(bestCfg.singleCards, wV, gapX));
       }
       if (subCard !== null) {
-        virtualSections.push(
-          renderSectionHeading(`副表区（印布勾边 / 空白印布，共 ${subRows.length} 行）`, [14, 116, 144], wV)
-        );
+        virtualSections.push(renderSectionHeading(`副表（印布勾边 / 空白印布）· ${subRows.length} 行`, wV));
         virtualSections.push(subCard);
       }
     } else {
       const singleCard =
         singles.length > 0
-          ? buildHorizontalCard(
-              `独立符号汇总（共 ${singles.length} 色）`,
-              singles,
-              imgMap,
-              layout === "compact2",
-              maxColsStrip,
-              [71, 85, 105]
-            )
+          ? buildHorizontalCard("独立符号汇总", `${singles.length} 色`, "", singles, imgMap, layout === "compact2", maxColsStrip)
           : null;
 
       const allCards = [...groupCards];
@@ -761,33 +769,21 @@
       wV = bestCfg.wV;
       virtualSections.push(
         renderBanner(
-          `${stem} · 印布全针符号归类`,
-          formatBannerSubtitle(
-            totalMain,
-            blendedCount,
-            groups.length,
-            singles.length,
-            subRows.length,
-            layout,
-            `单页${ORIENTATION_LABELS[orientation]}`
-          ),
+          `${stem} · 印布符号归类`,
+          formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout),
           wV
         )
       );
       if (groupCards.length > 0) {
-        virtualSections.push(renderSectionHeading(`同形状成组区（共 ${groups.length} 组）`, [37, 99, 235], wV));
+        virtualSections.push(renderSectionHeading(`同形状成组 · ${groups.length} 组`, wV));
         virtualSections.push(...packCardsIntoRows(groupCards, wV, gapX));
       }
       if (singleCard) {
-        virtualSections.push(
-          renderSectionHeading(`独立符号区（仅出现 1 次，共 ${singles.length} 色）`, [100, 116, 139], wV)
-        );
+        virtualSections.push(renderSectionHeading(`独立符号 · ${singles.length} 色`, wV));
         virtualSections.push(singleCard);
       }
       if (subCard) {
-        virtualSections.push(
-          renderSectionHeading(`副表区（印布勾边 / 空白印布，共 ${subRows.length} 行）`, [14, 116, 144], wV)
-        );
+        virtualSections.push(renderSectionHeading(`副表（印布勾边 / 空白印布）· ${subRows.length} 行`, wV));
         virtualSections.push(subCard);
       }
     }
@@ -831,7 +827,7 @@
       canvas = renderSinglePageA4Canvas(result, imgMap, layout, orientation);
     } else {
       const contentW = pageW - 2 * marginX;
-      const blocks = buildLayoutBlocks(result, imgMap, layout, contentW, orientation, pageMode);
+      const blocks = buildLayoutBlocks(result, imgMap, layout, contentW, orientation);
       const vGap = 28;
       const totalH =
         marginTop * 2 + blocks.reduce((s, b) => s + b[0].height, 0) + Math.max(0, blocks.length - 1) * vGap;
@@ -871,7 +867,7 @@
     }
 
     const contentW = pageW - 2 * marginX;
-    const blocks = buildLayoutBlocks(result, imgMap, layout, contentW, orientation, pageMode);
+    const blocks = buildLayoutBlocks(result, imgMap, layout, contentW, orientation);
     const vGap = 26;
     const usableH = pageH - marginTop - marginBottom;
 
@@ -919,11 +915,11 @@
         y += bImg.height + vGap;
       }
 
-      ctx.font = fontSpec(22, false);
-      ctx.fillStyle = rgb(100, 116, 139);
+      ctx.font = fontSpec(20, 400);
+      ctx.fillStyle = C.textMuted;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillText(`第 ${pIdx + 1} / ${totalPages} 页`, pageW / 2, pageH - 58);
+      ctx.fillText(`${pIdx + 1} / ${totalPages}`, pageW / 2, pageH - 58);
 
       const pngBlob = await canvasToPngBlob(canvas);
       canvas.width = 0;
