@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>印布全针符号自动归类工具</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --border: #cbd5e1;
+    --border-strong: #475569;
+    --text: #0f172a;
+    --muted: #64748b;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --teal: #0e7490;
+    --slate: #475569;
+    --danger: #dc2626;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 4px 14px rgba(15, 23, 42, 0.04);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+
+  .topbar {
+    background: #0f172a;
+    color: #fff;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+  .brand p {
+    margin: 0;
+    font-size: 12px;
+    color: #94a3b8;
+  }
+  .local-pill {
+    font-size: 12px;
+    color: #bae6fd;
+    background: rgba(14, 165, 233, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    border-radius: 999px;
+    padding: 4px 12px;
+    white-space: nowrap;
+  }
+
+  .container {
+    max-width: 1440px;
+    margin: 20px auto 48px;
+    padding: 0 20px;
+  }
+
+  .upload-card {
+    background: var(--surface);
+    border: 2px dashed #94a3b8;
+    border-radius: 14px;
+    padding: 26px 24px;
+    text-align: center;
+    transition: border-color 0.15s, background 0.15s;
+    cursor: pointer;
+    box-shadow: var(--shadow);
+  }
+  .upload-card.dragover {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+  }
+  .upload-title {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .upload-hint {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+    text-decoration: none;
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--primary);
+    color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-dark); }
+  .btn-outline {
+    background: #fff;
+    color: var(--text);
+    border-color: var(--border);
+  }
+  .btn-outline:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--primary-soft);
+  }
+  .btn-teal {
+    background: var(--teal);
+    color: #fff;
+  }
+  .btn-teal:hover:not(:disabled) { background: #155e75; }
+
+  .loading-bar {
+    display: none;
+    margin-top: 16px;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    align-items: center;
+    gap: 12px;
+    box-shadow: var(--shadow);
+  }
+  .loading-bar.active { display: flex; }
+  .spinner {
+    width: 20px;
+    height: 20px;
+    border: 3px solid #dbeafe;
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .workspace {
+    display: none;
+    margin-top: 20px;
+  }
+  .workspace.active { display: block; }
+
+  .file-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .file-tab {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .file-tab.active {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+  }
+  .file-tab.error {
+    border-color: #fca5a5;
+    color: var(--danger);
+  }
+  .file-tab .pill {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.08);
+  }
+  .file-tab.active .pill {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .toolbar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    box-shadow: var(--shadow);
+    margin-bottom: 18px;
+  }
+  .stats-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .stat-chip {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 5px 11px;
+    font-size: 13px;
+  }
+  .stat-chip b { color: var(--primary-dark); }
+
+  .controls-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .segmented {
+    display: inline-flex;
+    background: #e2e8f0;
+    padding: 3px;
+    border-radius: 9px;
+    gap: 2px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .seg-btn.active {
+    background: #fff;
+    color: var(--primary-dark);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  }
+
+  .error-banner {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: var(--danger);
+    border-radius: 10px;
+    padding: 16px 18px;
+    font-weight: 600;
+  }
+
+  .section-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px 24px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow);
+  }
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    font-weight: 700;
+    margin: 0 0 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .section-bar {
+    width: 5px;
+    height: 18px;
+    border-radius: 3px;
+    background: var(--primary);
+  }
+  .section-bar.slate { background: var(--slate); }
+  .section-bar.teal { background: var(--teal); }
+
+  /* Layout: vertical4 */
+  .grid-vertical4 {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .v4-card {
+    border: 2px solid var(--border-strong);
+    border-radius: 6px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .v4-card-head {
+    background: #2b6cb0;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 6px 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .v4-card-head.slate { background: #475569; }
+  .v4-card-head.teal { background: #0e7490; }
+  .v4-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .v4-table th, .v4-table td {
+    border: 1px solid #cbd5e1;
+    padding: 2px;
+    text-align: center;
+    vertical-align: middle;
+  }
+  .v4-table thead th {
+    background: #3b82ce;
+    color: #fff;
+    font-size: 12px;
+    height: 30px;
+  }
+  .v4-table tbody tr:nth-child(even) {
+    background: #f4f9ff;
+  }
+  .v4-table tbody tr.blended-row {
+    background: #fffbeb;
+  }
+  .v4-table img {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    max-height: 36px;
+    object-fit: contain;
+    image-rendering: auto;
+  }
+  .v4-table tr.blended-row img.tall {
+    max-height: 58px;
+  }
+  .v4-table tr.blended-row img.sym-tall {
+    max-height: 46px;
+  }
+  .blend-badge {
+    display: inline-block;
+    background: #d97706;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.1;
+    padding: 2px 5px;
+    border-radius: 4px;
+    margin-bottom: 2px;
+  }
+
+  /* Layout: horizontal4 & compact2 */
+  .grid-strips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .strip-card {
+    border: 2px solid var(--border-strong);
+    border-radius: 6px;
+    overflow: hidden;
+    background: #fff;
+    max-width: 100%;
+  }
+  .strip-card-head {
+    background: #2b6cb0;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 5px 10px;
+  }
+  .strip-card-head.slate { background: #475569; }
+  .strip-scroll {
+    overflow-x: auto;
+  }
+  .strip-table {
+    border-collapse: collapse;
+  }
+  .strip-table td, .strip-table th {
+    border: 1px solid #94a3b8;
+    text-align: center;
+    vertical-align: middle;
+    padding: 3px 4px;
+    min-width: 48px;
+  }
+  .strip-table th.row-lbl {
+    background: #eff6ff;
+    color: #1e3a8a;
+    font-size: 12px;
+    font-weight: 700;
+    min-width: 44px;
+    padding: 3px 6px;
+  }
+  .strip-table tr.sub-band td {
+    background: #f8fafc;
+  }
+  .strip-table td.blended-cell {
+    background: #fffbeb !important;
+  }
+  .strip-table img.sym {
+    display: block;
+    margin: 0 auto;
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
+  }
+  .strip-table img.txt {
+    display: block;
+    margin: 0 auto;
+    max-width: 54px;
+    height: 28px;
+    object-fit: contain;
+  }
+  .strip-table img.txt.tall {
+    height: 50px;
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-badge">绣</div>
+    <div>
+      <h1>印布全针符号自动归类工具</h1>
+      <p>全自动提取 4 列表格 · 无视颜色按前景形状归组 · 完整保留原序号、图纸全针与 DMC 色号</p>
+    </div>
+  </div>
+  <div class="local-pill">纯浏览器本地运算 · 图纸不上传服务器</div>
+</header>
+
+<main class="container">
+  <div id="dropzone" class="upload-card">
+    <input id="fileInput" type="file" multiple accept=".jpg,.jpeg,.png,.bmp,.webp,.tif,.tiff,.pdf" hidden />
+    <div class="upload-title">点击或拖拽上传图纸文件（支持单张或批量多文件）</div>
+    <div class="upload-hint">支持 JPG / PNG / BMP / WEBP / TIF / TIFF / PDF · 自动跳过“印布勾边”副表与预览图</div>
+    <button type="button" class="btn btn-primary" id="pickBtn">选择图纸文件</button>
+  </div>
+
+  <div id="loadingBar" class="loading-bar">
+    <div class="spinner"></div>
+    <div id="loadingText">正在自动识别表格并按形状归类符号，请稍候...</div>
+  </div>
+
+  <section id="workspace" class="workspace">
+    <div id="fileTabs" class="file-tabs"></div>
+
+    <div class="toolbar">
+      <div id="statsRow" class="stats-row"></div>
+      <div class="controls-right">
+        <div class="segmented" id="layoutSwitch">
+          <button type="button" class="seg-btn active" data-layout="vertical4">纵向4列表格块</button>
+          <button type="button" class="seg-btn" data-layout="horizontal4">横向图2条状块</button>
+          <button type="button" class="seg-btn" data-layout="compact2">精简图2模式</button>
+        </div>
+        <div class="segmented" id="orientationSwitch" title="A4 纸张方向">
+          <button type="button" class="seg-btn active" data-orientation="portrait">竖版 A4</button>
+          <button type="button" class="seg-btn" data-orientation="landscape">横版 A4</button>
+        </div>
+        <div class="segmented" id="pageModeSwitch" title="导出分页方式">
+          <button type="button" class="seg-btn active" data-pagemode="single">单页自适应</button>
+          <button type="button" class="seg-btn" data-pagemode="multi">多页原尺寸</button>
+        </div>
+        <button type="button" class="btn btn-outline" id="exportPngBtn">导出高清 PNG</button>
+        <button type="button" class="btn btn-primary" id="exportPdfBtn">导出可打印 A4 PDF</button>
+        <button type="button" class="btn btn-teal" id="batchPngBtn" style="display:none;">批量 PNG (ZIP)</button>
+        <button type="button" class="btn btn-teal" id="batchPdfBtn" style="display:none;">批量 PDF (ZIP)</button>
+      </div>
+    </div>
+
+    <div id="previewArea"></div>
+  </section>
+</main>
+
+<!-- Browser-side PDF / TIFF / PDF-Export / ZIP libraries -->
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script>
+  if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+  }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<!-- Pure-frontend 1:1 port modules -->
+<script src="js/image-loader.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/clusterer.js"></script>
+<script src="js/exporter.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
