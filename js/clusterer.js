@@ -191,12 +191,17 @@
       const bh = y1 - y0;
       const bw = x1 - x0;
       const maxDim = Math.max(bh, bw);
+      const isCleanSquare =
+        Math.min(bh, bw) >= maxDim * 0.92 &&
+        bh >= Math.min(h, w) * 0.45 &&
+        bh <= Math.min(h, w) * 0.96;
       if (
-        bh < medH * 0.85 ||
-        bh > medH * 1.15 ||
-        bw < medW * 0.85 ||
-        bw > medW * 1.15 ||
-        Math.min(bh, bw) < maxDim * 0.96
+        !isCleanSquare &&
+        (bh < medH * 0.85 ||
+          bh > medH * 1.15 ||
+          bw < medW * 0.85 ||
+          bw > medW * 1.15 ||
+          Math.min(bh, bw) < maxDim * 0.96)
       ) {
         useMedianBox = true;
       }

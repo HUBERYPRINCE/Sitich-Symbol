@@ -387,38 +387,130 @@
   }
 
   /**
-   * Trim excess vertical whitespace from a tall blended symbol cell so its height
-   * matches a normal single-row symbol cell (keeping blended symbols the same visual size).
+   * Detect the symbol square [y0, y1, x0, x1] inside a cell while ignoring edge gridline residue.
+   * For tall blended cells (h > refRowH * 1.25), first localizes the densest refRowH vertical window.
    */
-  function trimVerticalToSymbolHeight(cell, targetH) {
+  function detectCellSymbolBox(cell, refRowH) {
     const { width: w, height: h, data } = cell;
-    const desiredH = Math.round(targetH);
-    if (h <= desiredH + 4 || w < 6) return cell;
+    if (w < 10 || h < 10) return null;
 
-    let minY = h;
-    let maxY = -1;
-    const xStart = Math.min(2, w - 1);
-    const xEnd = Math.max(xStart + 1, w - 2);
-    for (let y = 2; y < h - 2; y++) {
+    const marginX = Math.max(2, Math.min(Math.floor(w * 0.2), Math.round(w * 0.08)));
+    const marginY = Math.max(2, Math.min(Math.floor(h * 0.2), Math.round(Math.min(h, refRowH) * 0.08)));
+    const innerW = w - 2 * marginX;
+    if (innerW < 4 || h - 2 * marginY < 4) return null;
+
+    const rowInk = new Int32Array(h);
+    for (let y = marginY; y < h - marginY; y++) {
       const rowOff = y * w;
-      for (let x = xStart; x < xEnd; x++) {
+      let cnt = 0;
+      for (let x = marginX; x < w - marginX; x++) {
         const p = (rowOff + x) * 4;
-        if (Math.min(data[p], data[p + 1], data[p + 2]) < 225) {
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-          break;
+        if (Math.min(data[p], data[p + 1], data[p + 2]) < 228) cnt++;
+      }
+      rowInk[y] = cnt;
+    }
+
+    let searchY0 = marginY;
+    let searchY1 = h - marginY;
+    const winH = Math.round(refRowH);
+    if (h > refRowH * 1.25 && winH < searchY1 - searchY0) {
+      let curSum = 0;
+      for (let y = searchY0; y < searchY0 + winH; y++) curSum += rowInk[y];
+      let bestSum = curSum;
+      let bestY0 = searchY0;
+      for (let y = searchY0 + 1; y + winH <= searchY1; y++) {
+        curSum += rowInk[y + winH - 1] - rowInk[y - 1];
+        if (curSum > bestSum) {
+          bestSum = curSum;
+          bestY0 = y;
         }
       }
+      searchY0 = bestY0;
+      searchY1 = bestY0 + winH;
     }
-    if (maxY < minY) return cell;
 
-    const inkH = maxY - minY + 1;
-    const cropH = Math.min(h, Math.max(desiredH, inkH + 8));
-    const cy = Math.round((minY + maxY) / 2);
-    let y0 = cy - (cropH >> 1);
-    if (y0 < 0) y0 = 0;
-    if (y0 + cropH > h) y0 = h - cropH;
-    return cropRgba(cell, 0, y0, w, y0 + cropH);
+    const rowThresh = Math.max(3, Math.floor(innerW * 0.16));
+    let by0 = -1;
+    let by1 = -1;
+    for (let y = searchY0; y < searchY1; y++) {
+      if (rowInk[y] >= rowThresh) {
+        if (by0 < 0) by0 = y;
+        by1 = y + 1;
+      }
+    }
+    if (by0 < 0 || by1 - by0 < 6) return null;
+
+    const spanH = by1 - by0;
+    const colThresh = Math.max(3, Math.floor(spanH * 0.16));
+    let bx0 = -1;
+    let bx1 = -1;
+    for (let x = marginX; x < w - marginX; x++) {
+      let cnt = 0;
+      for (let y = by0; y < by1; y++) {
+        const p = (y * w + x) * 4;
+        if (Math.min(data[p], data[p + 1], data[p + 2]) < 228) cnt++;
+      }
+      if (cnt >= colThresh) {
+        if (bx0 < 0) bx0 = x;
+        bx1 = x + 1;
+      }
+    }
+    if (bx0 < 0 || bx1 - bx0 < 6) return null;
+    return [by0, by1, bx0, bx1];
+  }
+
+  /**
+   * Crop a symbol cell into a clean 1:1 white-padded square around the symbol box
+   * so symbols from normal rows, blended rows, and sub-tables render at identical visual size.
+   */
+  function normalizeSymbolCellSquare(cell, box, refBoxSide) {
+    const { width: w, height: h, data } = cell;
+    let cx, cy, side;
+    if (box) {
+      const [y0, y1, x0, x1] = box;
+      const bh = y1 - y0;
+      const bw = x1 - x0;
+      cx = (x0 + x1) / 2;
+      cy = (y0 + y1) / 2;
+      // Floor at 0.85 * refBoxSide so borderless small glyphs don't get over-magnified
+      side = Math.max(bh, bw, Math.round(refBoxSide * 0.85));
+    } else {
+      cx = w / 2;
+      cy = h / 2;
+      side = Math.max(12, Math.round(refBoxSide));
+    }
+
+    const pad = Math.max(2, Math.round(side * 0.10));
+    const outSide = side + 2 * pad;
+    const xStart = Math.round(cx - outSide / 2);
+    const yStart = Math.round(cy - outSide / 2);
+
+    // Copy onto pure white square canvas (handles out-of-bounds cleanly if cell border was tight)
+    const out = new Uint8ClampedArray(outSide * outSide * 4);
+    out.fill(255);
+
+    const sx0 = Math.max(0, xStart);
+    const sy0 = Math.max(0, yStart);
+    const sx1 = Math.min(w, xStart + outSide);
+    const sy1 = Math.min(h, yStart + outSide);
+
+    // Exclude 1px outer edge of raw cell so adjacent table grid lines never bleed into the square
+    const safeX0 = Math.max(1, sx0);
+    const safeY0 = Math.max(1, sy0);
+    const safeX1 = Math.min(w - 1, sx1);
+    const safeY1 = Math.min(h - 1, sy1);
+
+    if (safeX1 > safeX0 && safeY1 > safeY0) {
+      const copyW = safeX1 - safeX0;
+      for (let sy = safeY0; sy < safeY1; sy++) {
+        const dy = sy - yStart;
+        const dx = safeX0 - xStart;
+        const srcOff = (sy * w + safeX0) * 4;
+        const dstOff = (dy * outSide + dx) * 4;
+        out.set(data.subarray(srcOff, srcOff + copyW * 4), dstOff);
+      }
+    }
+    return { width: outSide, height: outSide, data: out };
   }
 
   // Reusable canvas for fast cell PNG encoding
@@ -611,9 +703,13 @@
 
     let rowCounter = 0;
     let subCounter = 0;
+    const rawMainEntries = [];
+    const rawSubEntries = [];
 
     for (const blk of blockData) {
       const { blockIdx, xs, y0, rawSpans, medH, blockHasBlended } = blk;
+      const blkEntries = [];
+
       for (const { ry0, ry1, isHdr, hasMid } of rawSpans) {
         if (isHdr) {
           if (headerImgs === null) {
@@ -647,36 +743,74 @@
           const rawChartCell = cropRgba(img, xs[2] + xPad, sy0, Math.max(xs[2] + xPad + 2, xs[3] - Math.max(0, xPad - 1)), sy1);
           const dmcCell = cropRgba(img, xs[3] + xPad, sy0, Math.max(xs[3] + xPad + 2, xs[4] - Math.max(0, xPad - 1)), sy1);
 
-          const targetSymH = Math.max(12, globalSingleH - 2 * yPad);
-          const fabricCell = isBlended ? trimVerticalToSymbolHeight(rawFabricCell, targetSymH) : rawFabricCell;
-          const chartCell = isBlended ? trimVerticalToSymbolHeight(rawChartCell, targetSymH) : rawChartCell;
+          const blankFabric = isBlankSymbolCell(rawFabricCell);
+          const fabBox = blankFabric ? null : detectCellSymbolBox(rawFabricCell, globalSingleH);
+          const chtBox = detectCellSymbolBox(rawChartCell, globalSingleH);
 
-          if (isBlankSymbolCell(fabricCell)) {
-            subCounter++;
-            subRows.push({
-              row_index: subCounter,
-              block_index: blockIdx + 1,
-              is_blended: isBlended,
-              seq_url: encodeRgbaToPngDataUrl(seqCell),
-              fabric_url: encodeRgbaToPngDataUrl(fabricCell),
-              chart_url: encodeRgbaToPngDataUrl(chartCell),
-              dmc_url: encodeRgbaToPngDataUrl(dmcCell),
-            });
-          } else {
-            rowCounter++;
-            mainRows.push({
-              row_index: rowCounter,
-              block_index: blockIdx + 1,
-              is_blended: isBlended,
-              fabric_rgba: fabricCell,
-              seq_url: encodeRgbaToPngDataUrl(seqCell),
-              fabric_url: encodeRgbaToPngDataUrl(fabricCell),
-              chart_url: encodeRgbaToPngDataUrl(chartCell),
-              dmc_url: encodeRgbaToPngDataUrl(dmcCell),
-            });
+          blkEntries.push({
+            blankFabric,
+            blockIdx,
+            isBlended,
+            seqCell,
+            rawFabricCell,
+            rawChartCell,
+            dmcCell,
+            fabBox,
+            chtBox,
+          });
+        }
+      }
+
+      // Compute this block's median symbol square size so all symbols in this block normalize cleanly
+      const boxSides = [];
+      for (const e of blkEntries) {
+        for (const bx of [e.fabBox, e.chtBox]) {
+          if (!bx) continue;
+          const bh = bx[1] - bx[0];
+          const bw = bx[3] - bx[2];
+          if (Math.min(bh, bw) >= Math.max(bh, bw) * 0.72) {
+            boxSides.push(Math.round((bh + bw) / 2));
           }
         }
       }
+      const fallbackSide = Math.max(14, Math.round(Math.min(xs[2] - xs[1], globalSingleH) * 0.72));
+      const blkRefSide = boxSides.length > 0 ? median(boxSides) : fallbackSide;
+
+      for (const e of blkEntries) {
+        e.refSide = blkRefSide;
+        if (e.blankFabric) rawSubEntries.push(e);
+        else rawMainEntries.push(e);
+      }
+    }
+
+    for (const e of rawSubEntries) {
+      subCounter++;
+      const normChart = normalizeSymbolCellSquare(e.rawChartCell, e.chtBox, e.refSide);
+      subRows.push({
+        row_index: subCounter,
+        block_index: e.blockIdx + 1,
+        is_blended: e.isBlended,
+        seq_url: encodeRgbaToPngDataUrl(e.seqCell),
+        fabric_url: encodeRgbaToPngDataUrl(e.rawFabricCell),
+        chart_url: encodeRgbaToPngDataUrl(normChart),
+        dmc_url: encodeRgbaToPngDataUrl(e.dmcCell),
+      });
+    }
+
+    for (const e of rawMainEntries) {
+      rowCounter++;
+      const normFabric = normalizeSymbolCellSquare(e.rawFabricCell, e.fabBox, e.refSide);
+      const normChart = normalizeSymbolCellSquare(e.rawChartCell, e.chtBox, e.refSide);
+      mainRows.push({
+        row_index: rowCounter,
+        block_index: e.blockIdx + 1,
+        is_blended: e.isBlended,
+        fabric_rgba: normFabric,
+        seq_url: encodeRgbaToPngDataUrl(e.seqCell),
+        fabric_url: encodeRgbaToPngDataUrl(normFabric),
+        chart_url: encodeRgbaToPngDataUrl(normChart),
+        dmc_url: encodeRgbaToPngDataUrl(e.dmcCell),
+      });
     }
 
     if (mainRows.length === 0) {

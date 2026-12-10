@@ -44,8 +44,10 @@
     hairlineLight: "#F2F2F7",
     accentBlue: "#007AFF",
     accentTeal: "#0E7490",
-    blendBg: "#FFFDF4",
-    blendBadge: "#FF9F0A",
+    blendBg: "#FAF8FF",
+    blendBadgeBg: "#EDE9FE",
+    blendBadgeBorder: "#DDD6FE",
+    blendBadgeText: "#6D28D9",
   };
 
   function fontSpec(size, weight = 400) {
@@ -228,12 +230,13 @@
   }
 
   function drawBlendedBadge(ctx, x, y) {
-    const bw = 42;
-    const bh = 20;
-    drawRoundedRectFill(ctx, x, y, bw, bh, bh / 2, C.blendBadge);
+    const bw = 44;
+    const bh = 21;
+    drawRoundedRectFill(ctx, x, y, bw, bh, bh / 2, C.blendBadgeBg);
+    drawRoundedRectStroke(ctx, x, y, bw, bh, bh / 2, C.blendBadgeBorder, 1.5);
     ctx.save();
     ctx.font = fontSpec(13, 600);
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = C.blendBadgeText;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("合股", x + bw / 2, y + bh / 2 + 1);
@@ -249,7 +252,7 @@
   function buildVertical4Card(cardTitle, countLabel, tagText, items, imgMap, cardW = 544) {
     const radius = 16;
     const titleH = 50;
-    const rowHeights = items.map((it) => (it.is_blended ? 142 : 84));
+    const rowHeights = items.map((it) => (it.is_blended ? 148 : 84));
     const colWs = [104, 134, 134, cardW - 104 - 134 - 134];
     const totalH = titleH + rowHeights.reduce((a, b) => a + b, 0) + 4;
 
@@ -302,16 +305,16 @@
       }
 
       for (let ci = 0; ci < 4; ci++) {
-        if (isBlended && (ci === 1 || ci === 2)) {
-          // Keep blended symbol box the exact same 76px height as normal rows (84 - 8)
+        if (ci === 1 || ci === 2) {
+          // Exact same 76px symbol box height (84 - 8) for both normal and blended rows
           const symBoxH = 76;
-          const symTop = ry0 + Math.floor((rh - symBoxH) / 2);
+          const symTop = isBlended ? ry0 + 36 : ry0 + 4;
           pasteContain(ctx, imgMap, item[colKeys[ci]], [xs[ci] + 4, symTop, xs[ci + 1] - 4, symTop + symBoxH], 4);
         } else {
           pasteContain(ctx, imgMap, item[colKeys[ci]], [xs[ci] + 4, ry0 + 4, xs[ci + 1] - 4, ry1 - 4], 4);
         }
         if (isBlended && ci === 1) {
-          drawBlendedBadge(ctx, xs[ci] + 8, ry0 + 6);
+          drawBlendedBadge(ctx, xs[ci] + 8, ry0 + 7);
         }
         if (ci > 0) {
           drawLine(ctx, xs[ci], ry0 + 8, xs[ci], ry1 - 8, C.hairlineLight, 1.5);
@@ -425,10 +428,19 @@
             ctx.fillRect(cx0 + 1, ry0 + 1, colW - 2, rh - 2);
           }
 
-          const topPad = isBlended && rIdx === 0 ? 24 : 3;
-          pasteContain(ctx, imgMap, item[rKey], [cx0 + 4, ry0 + topPad, cx1 - 4, ry1 - 3], 4);
+          if (rIdx === 0 || rIdx === 2) {
+            // Keep strip symbol box height identical (compact: 98px, full: 92px) regardless of blended state
+            const symBoxH = compact ? 98 : 92;
+            const symTop =
+              rIdx === 0 && isBlended
+                ? ry0 + 27
+                : ry0 + Math.floor((rh - symBoxH) / 2);
+            pasteContain(ctx, imgMap, item[rKey], [cx0 + 4, symTop, cx1 - 4, symTop + symBoxH], 4);
+          } else {
+            pasteContain(ctx, imgMap, item[rKey], [cx0 + 4, ry0 + 3, cx1 - 4, ry1 - 3], 4);
+          }
           if (isBlended && rIdx === 0) {
-            drawBlendedBadge(ctx, cx0 + Math.floor((colW - 42) / 2), ry0 + 4);
+            drawBlendedBadge(ctx, cx0 + Math.floor((colW - 44) / 2), ry0 + 4);
           }
           if (cIdx > 0) {
             drawLine(ctx, cx0, sy0 + 6, cx0, sy0 + stripH - 6, C.hairlineLight, 1.5);

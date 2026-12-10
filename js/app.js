@@ -353,8 +353,8 @@
       const b = !!it.is_blended;
       tbody += `<tr class="${b ? "blended-row" : ""}">
         <td><img class="${b ? "tall" : ""}" src="${it.seq_url}" alt="序号" /></td>
-        <td>${b ? `<span class="blend-badge">合股</span>` : ""}<img class="${b ? "sym-tall" : ""}" src="${it.fabric_url}" alt="印布" /></td>
-        <td><img class="${b ? "sym-tall" : ""}" src="${it.chart_url}" alt="图纸" /></td>
+        <td>${b ? `<span class="blend-badge">合股</span>` : ""}<img class="sym-cell" src="${it.fabric_url}" alt="印布" /></td>
+        <td><img class="sym-cell" src="${it.chart_url}" alt="图纸" /></td>
         <td><img class="${b ? "tall" : ""}" src="${it.dmc_url}" alt="DMC" /></td>
       </tr>`;
     }
