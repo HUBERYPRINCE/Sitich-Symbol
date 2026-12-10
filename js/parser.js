@@ -468,15 +468,22 @@
       const subX0 = x0 + 2;
       const subX1 = x4 - 1;
       const subW = Math.max(1, subX1 - subX0);
+      const col0X0 = x0 + 2;
+      const col0X1 = Math.max(col0X0 + 1, x1 - 1);
+      const col0W = Math.max(1, col0X1 - col0X0);
       const blueRow = new Float32Array(bh);
       const darkBarRow = new Float32Array(bh);
       const satHdrRow = new Float32Array(bh);
+      const brightSatRow = new Float32Array(bh);
+      const col0SatRow = new Float32Array(bh);
 
       for (let dy = 0; dy < bh; dy++) {
         const rowOff = (y0 + dy) * width;
         let blueCnt = 0;
         let darkCnt = 0;
         let satCnt = 0;
+        let brightSatCnt = 0;
+        let col0SatCnt = 0;
         for (let x = subX0; x < subX1; x++) {
           const idx = rowOff + x;
           if (gray[idx] < 155) darkCnt++;
@@ -489,10 +496,16 @@
           const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
           const sat = maxC === 0 ? 0 : Math.round((255 * (maxC - minC)) / maxC);
           if (sat > 40 && maxC < 215) satCnt++;
+          if (sat > 45 && maxC - minC > 30) {
+            brightSatCnt++;
+            if (x >= col0X0 && x < col0X1) col0SatCnt++;
+          }
         }
         blueRow[dy] = blueCnt / subW;
         darkBarRow[dy] = darkCnt / subW;
         satHdrRow[dy] = satCnt / subW;
+        brightSatRow[dy] = brightSatCnt / subW;
+        col0SatRow[dy] = col0SatCnt / col0W;
       }
 
       const rawSpans = [];
@@ -506,13 +519,19 @@
         const rh = ry1 - ry0;
         if (rh < minRowH) continue;
 
-        let bSum = 0, dSum = 0, sSum = 0;
+        let bSum = 0, dSum = 0, sSum = 0, bsSum = 0, c0sSum = 0;
         for (let dy = ry0; dy < ry1; dy++) {
           bSum += blueRow[dy];
           dSum += darkBarRow[dy];
           sSum += satHdrRow[dy];
+          bsSum += brightSatRow[dy];
+          c0sSum += col0SatRow[dy];
         }
-        const isHdr = bSum / rh > 0.38 || dSum / rh > 0.55 || sSum / rh > 0.45;
+        const isHdr =
+          bSum / rh > 0.38 ||
+          dSum / rh > 0.55 ||
+          sSum / rh > 0.45 ||
+          (bsSum / rh > 0.50 && c0sSum / rh > 0.35);
 
         let hasMid = false;
         if (!isHdr) {

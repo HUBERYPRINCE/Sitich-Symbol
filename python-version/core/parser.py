@@ -282,6 +282,11 @@ def extract_table_rows(img: np.ndarray) -> Dict[str, object]:
         dark_bar_row = (gray[y0:y1, x0 + 2 : x4 - 1] < 155).mean(axis=1)
         hsv = cv2.cvtColor(sub_img, cv2.COLOR_BGR2HSV)
         sat_hdr_row = ((hsv[:, :, 1] > 40) & (hsv[:, :, 2] < 215)).mean(axis=1)
+        chroma = sub_img.max(axis=2).astype(np.int16) - sub_img.min(axis=2).astype(np.int16)
+        bright_sat_mask = (hsv[:, :, 1] > 45) & (chroma > 30)
+        bright_sat_row = bright_sat_mask.mean(axis=1)
+        col0_end = max(1, min(sub_img.shape[1], (x1 - 1) - (x0 + 2)))
+        col0_sat_row = bright_sat_mask[:, :col0_end].mean(axis=1)
 
         raw_spans: List[Tuple[int, int, bool, bool]] = []
         data_heights: List[int] = []
@@ -297,6 +302,7 @@ def extract_table_rows(img: np.ndarray) -> Dict[str, object]:
                 blue_row[ry0:ry1].mean() > 0.38
                 or dark_bar_row[ry0:ry1].mean() > 0.55
                 or sat_hdr_row[ry0:ry1].mean() > 0.45
+                or (bright_sat_row[ry0:ry1].mean() > 0.50 and col0_sat_row[ry0:ry1].mean() > 0.35)
             )
             has_mid = False
             if not is_hdr:
