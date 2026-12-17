@@ -73,10 +73,10 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def _open_png_rgb(png_bytes: bytes) -> Image.Image:
-    """Decode lossless PNG bytes into an RGB Pillow image."""
+def _open_png_rgba(png_bytes: bytes) -> Image.Image:
+    """Decode lossless PNG bytes into an RGBA Pillow image (preserving transparent backgrounds)."""
     with Image.open(io.BytesIO(png_bytes)) as im:
-        return im.convert("RGB")
+        return im.convert("RGBA")
 
 
 def _paste_contain(canvas: Image.Image, cell_png: bytes, box: Tuple[int, int, int, int], pad: int = 4) -> None:
@@ -84,7 +84,7 @@ def _paste_contain(canvas: Image.Image, cell_png: bytes, box: Tuple[int, int, in
     x0, y0, x1, y1 = box
     avail_w = max(4, (x1 - x0) - 2 * pad)
     avail_h = max(4, (y1 - y0) - 2 * pad)
-    src = _open_png_rgb(cell_png)
+    src = _open_png_rgba(cell_png)
     sw, sh = src.size
     scale = min(avail_w / max(1, sw), avail_h / max(1, sh))
     nw = max(1, int(round(sw * scale)))
@@ -92,7 +92,7 @@ def _paste_contain(canvas: Image.Image, cell_png: bytes, box: Tuple[int, int, in
     resized = src.resize((nw, nh), Image.Resampling.LANCZOS)
     ox = x0 + (x1 - x0 - nw) // 2
     oy = y0 + (y1 - y0 - nh) // 2
-    canvas.paste(resized, (ox, oy))
+    canvas.paste(resized, (ox, oy), mask=resized.split()[3])
 
 
 def _render_banner(title: str, subtitle: str, width: int) -> Image.Image:

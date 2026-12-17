@@ -783,6 +783,59 @@
       }
     }
 
+    function stripDmcBackground(cell) {
+      const w = cell.width;
+      const h = cell.height;
+      const src = cell.data;
+      if (w < 4 || h < 4) return cell;
+
+      const rs = [];
+      const gs = [];
+      const bs = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (x < 2 || x >= w - 2 || y < 2 || y >= h - 2) {
+            const off = (y * w + x) * 4;
+            rs.push(src[off]);
+            gs.push(src[off + 1]);
+            bs.push(src[off + 2]);
+          }
+        }
+      }
+      const bgR = median(rs);
+      const bgG = median(gs);
+      const bgB = median(bs);
+      const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+      const denom = Math.max(35.0, bgLum - 22.0);
+
+      const out = new Uint8ClampedArray(w * h * 4);
+      for (let i = 0; i < w * h * 4; i += 4) {
+        const r = src[i];
+        const g = src[i + 1];
+        const b = src[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const dr = r - bgR;
+        const dg = g - bgG;
+        const db = b - bgB;
+        const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+
+        if (lum >= bgLum - 12.0 && dist < 30.0) {
+          out[i] = 255;
+          out[i + 1] = 255;
+          out[i + 2] = 255;
+          out[i + 3] = 0;
+        } else {
+          const ink = Math.min(1.0, Math.max(0.0, ((bgLum - lum) / denom) * 1.18));
+          const alpha = Math.round(ink * 255);
+          out[i] = 24;
+          out[i + 1] = 24;
+          out[i + 2] = 28;
+          out[i + 3] = alpha;
+        }
+      }
+      return { width: w, height: h, data: out };
+    }
+
     for (const e of rawSubEntries) {
       subCounter++;
       const normChart = normalizeSymbolCellSquare(e.rawChartCell, e.chtBox, e.refSide);
@@ -793,7 +846,7 @@
         seq_url: encodeRgbaToPngDataUrl(e.seqCell),
         fabric_url: encodeRgbaToPngDataUrl(e.rawFabricCell),
         chart_url: encodeRgbaToPngDataUrl(normChart),
-        dmc_url: encodeRgbaToPngDataUrl(e.dmcCell),
+        dmc_url: encodeRgbaToPngDataUrl(stripDmcBackground(e.dmcCell)),
       });
     }
 
@@ -809,7 +862,7 @@
         seq_url: encodeRgbaToPngDataUrl(e.seqCell),
         fabric_url: encodeRgbaToPngDataUrl(normFabric),
         chart_url: encodeRgbaToPngDataUrl(normChart),
-        dmc_url: encodeRgbaToPngDataUrl(e.dmcCell),
+        dmc_url: encodeRgbaToPngDataUrl(stripDmcBackground(e.dmcCell)),
       });
     }
 

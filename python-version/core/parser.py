@@ -230,6 +230,38 @@ def detect_four_col_blocks(img: np.ndarray) -> List[Tuple[List[int], int, int]]:
     return blocks
 
 
+def _strip_dmc_background(cell_bgr: np.ndarray) -> np.ndarray:
+    """Strip colored backgrounds (yellow/pink/blue/orange) from DMC cells, returning crisp BGRA."""
+    h, w = cell_bgr.shape[:2]
+    if h < 4 or w < 4:
+        return cv2.cvtColor(cell_bgr, cv2.COLOR_BGR2BGRA)
+    border_mask = np.zeros((h, w), dtype=bool)
+    border_mask[:2, :] = True
+    border_mask[-2:, :] = True
+    border_mask[:, :2] = True
+    border_mask[:, -2:] = True
+    border_px = cell_bgr[border_mask].astype(np.float32)
+    bg_b, bg_g, bg_r = np.median(border_px, axis=0)
+    bg_lum = 0.299 * bg_r + 0.587 * bg_g + 0.114 * bg_b
+    denom = max(35.0, float(bg_lum) - 22.0)
+
+    f = cell_bgr.astype(np.float32)
+    lum = 0.299 * f[:, :, 2] + 0.587 * f[:, :, 1] + 0.114 * f[:, :, 0]
+    dist = np.sqrt(
+        (f[:, :, 0] - bg_b) ** 2 + (f[:, :, 1] - bg_g) ** 2 + (f[:, :, 2] - bg_r) ** 2
+    )
+    is_bg = (lum >= bg_lum - 12.0) & (dist < 30.0)
+    ink = np.clip(((bg_lum - lum) / denom) * 1.18, 0.0, 1.0)
+    alpha = np.where(is_bg, 0, np.round(ink * 255.0)).astype(np.uint8)
+
+    out = np.empty((h, w, 4), dtype=np.uint8)
+    out[:, :, 0] = np.where(is_bg, 255, 28)
+    out[:, :, 1] = np.where(is_bg, 255, 24)
+    out[:, :, 2] = np.where(is_bg, 255, 24)
+    out[:, :, 3] = alpha
+    return out
+
+
 def _is_blank_symbol_cell(cell_bgr: np.ndarray) -> bool:
     """Return True if a fabric-symbol cell is essentially blank (no symbol ink/frame)."""
     h, w = cell_bgr.shape[:2]
@@ -405,7 +437,7 @@ def extract_table_rows(img: np.ndarray) -> Dict[str, object]:
                             "seq_png": _encode_png(seq_cell),
                             "fabric_png": _encode_png(fabric_cell),
                             "chart_png": _encode_png(chart_cell),
-                            "dmc_png": _encode_png(dmc_cell),
+                            "dmc_png": _encode_png(_strip_dmc_background(dmc_cell)),
                         }
                     )
                 else:
@@ -419,7 +451,7 @@ def extract_table_rows(img: np.ndarray) -> Dict[str, object]:
                             "seq_png": _encode_png(seq_cell),
                             "fabric_png": _encode_png(fabric_cell),
                             "chart_png": _encode_png(chart_cell),
-                            "dmc_png": _encode_png(dmc_cell),
+                            "dmc_png": _encode_png(_strip_dmc_background(dmc_cell)),
                         }
                     )
 
