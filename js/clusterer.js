@@ -538,18 +538,33 @@
 
   function clusterSymbolRows(mainRows) {
     const boxes = mainRows.map((row) => detectSquareBox(row.fabric_rgba));
-    const validBoxes = boxes.filter((b) => b !== null);
-    let medH, medW;
-    if (validBoxes.length > 0) {
-      medH = Math.round(median(validBoxes.map((b) => b[1] - b[0])));
-      medW = Math.round(median(validBoxes.map((b) => b[3] - b[2])));
-    } else {
-      const sample = mainRows[0].fabric_rgba;
-      medH = Math.max(12, Math.round(sample.height * 0.72));
-      medW = Math.max(12, Math.round(sample.width * 0.55));
+
+    // Compute median square box size per source_id so merged pages of different resolutions normalize accurately
+    const bySource = new Map();
+    for (let idx = 0; idx < mainRows.length; idx++) {
+      const sid = mainRows[idx].source_id || 0;
+      if (!bySource.has(sid)) bySource.set(sid, []);
+      bySource.get(sid).push(idx);
+    }
+    const sourceMedians = new Map();
+    for (const [sid, idxs] of bySource.entries()) {
+      const valid = idxs.map((i) => boxes[i]).filter((b) => b !== null);
+      if (valid.length > 0) {
+        sourceMedians.set(sid, [
+          Math.round(median(valid.map((b) => b[1] - b[0]))),
+          Math.round(median(valid.map((b) => b[3] - b[2]))),
+        ]);
+      } else {
+        const sample = mainRows[idxs[0]].fabric_rgba;
+        sourceMedians.set(sid, [
+          Math.max(12, Math.round(sample.height * 0.72)),
+          Math.max(12, Math.round(sample.width * 0.55)),
+        ]);
+      }
     }
 
     const feats = mainRows.map((row, idx) => {
+      const [medH, medW] = sourceMedians.get(row.source_id || 0);
       const { kind, mask } = analyzeSymbolCell(row.fabric_rgba, boxes[idx], medH, medW);
       return { idx, kind, mask };
     });

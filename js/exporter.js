@@ -557,7 +557,7 @@
     return Math.max(...colHeights);
   }
 
-  function formatBannerSubtitle(totalMain, blendedCount, groupCount, singleCount, subCount, layout) {
+  function formatBannerSubtitle(totalMain, blendedCount, groupCount, singleCount, subCount, layout, pageCount = 1) {
     const colOrder =
       layout === "vertical4"
         ? "列序：序号 / 印布 / 图纸 / DMC"
@@ -565,6 +565,7 @@
         ? "行序：印布 / 序号"
         : "行序：印布 / 序号 / 图纸 / DMC";
     return (
+      (pageCount > 1 ? `合并 ${pageCount} 页  ·  ` : "") +
       `共 ${totalMain} 色` +
       (blendedCount ? `（合股 ${blendedCount}）` : "") +
       `  ·  同形 ${groupCount} 组  ·  独立 ${singleCount} 色` +
@@ -579,6 +580,7 @@
     const groups = result.groups || [];
     const singles = result.singles || [];
     const subRows = result.sub_rows || [];
+    const pageCount = (result.stats && result.stats.page_count) || result.page_count || 1;
     const totalMain = groups.reduce((s, g) => s + g.count, 0) + singles.length;
     const blendedCount =
       groups.reduce((s, g) => s + g.items.filter((it) => it.is_blended).length, 0) +
@@ -591,7 +593,7 @@
     blocks.push([
       renderBanner(
         `${stem} · 印布符号归类`,
-        formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout),
+        formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout, pageCount),
         contentW
       ),
       true,
@@ -658,6 +660,7 @@
     const groups = result.groups || [];
     const singles = result.singles || [];
     const subRows = result.sub_rows || [];
+    const pageCount = (result.stats && result.stats.page_count) || result.page_count || 1;
     const totalMain = groups.reduce((s, g) => s + g.count, 0) + singles.length;
     const blendedCount =
       groups.reduce((s, g) => s + g.items.filter((it) => it.is_blended).length, 0) +
@@ -688,7 +691,7 @@
     if (layout === "vertical4") {
       const groupHeights = groupCards.map((c) => c.height);
       const minCols = groupCards.length >= 3 ? 3 : Math.max(1, groupCards.length);
-      const maxCols = Math.min(9, Math.max(minCols, groupCards.length));
+      const maxCols = Math.min(12, Math.max(minCols, groupCards.length));
 
       let bestCfg = null;
       for (let nCols = minCols; nCols <= maxCols; nCols++) {
@@ -734,7 +737,7 @@
       virtualSections.push(
         renderBanner(
           `${stem} · 印布符号归类`,
-          formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout),
+          formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout, pageCount),
           wV
         )
       );
@@ -761,7 +764,7 @@
       if (subCard) allCards.push(subCard);
 
       const minW = Math.max(usableW, ...allCards.map((c) => c.width));
-      const mults = [0.85, 0.95, 1.0, 1.08, 1.16, 1.25, 1.35, 1.48, 1.62, 1.78, 1.95, 2.15, 2.4];
+      const mults = [0.85, 0.95, 1.0, 1.08, 1.16, 1.25, 1.35, 1.48, 1.62, 1.78, 1.95, 2.15, 2.4, 2.7, 3.05, 3.4];
       const candWidths = Array.from(new Set(mults.map((m) => Math.max(minW, Math.round(usableW * m))))).sort(
         (a, b) => a - b
       );
@@ -788,7 +791,7 @@
       virtualSections.push(
         renderBanner(
           `${stem} · 印布符号归类`,
-          formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout),
+          formatBannerSubtitle(totalMain, blendedCount, groups.length, singles.length, subRows.length, layout, pageCount),
           wV
         )
       );

@@ -122,7 +122,30 @@
   .upload-hint {
     font-size: 13px;
     color: var(--text-muted);
-    margin-bottom: 16px;
+    margin-bottom: 12px;
+  }
+  .merge-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 auto 14px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+  }
+  .merge-option input {
+    accent-color: var(--primary);
+    cursor: pointer;
+    margin: 0;
+  }
+  .upload-actions {
+    display: flex;
+    justify-content: center;
   }
   .btn {
     display: inline-flex;
@@ -526,7 +549,13 @@
     <input id="fileInput" type="file" multiple accept=".jpg,.jpeg,.png,.bmp,.webp,.tif,.tiff,.pdf" hidden />
     <div class="upload-title">点击或拖拽上传图纸（支持单张或批量）</div>
     <div class="upload-hint">支持 JPG / PNG / BMP / WEBP / TIF / TIFF / PDF · 自动识别合股与副表</div>
-    <button type="button" class="btn btn-primary" id="pickBtn">选择图纸文件</button>
+    <label class="merge-option" id="mergeOptionLabel">
+      <input id="autoMergeToggle" type="checkbox" checked />
+      <span>自动合并同名分页图纸（-1/-2/-3、A/B/C、01/02/03 及多页 PDF）</span>
+    </label>
+    <div class="upload-actions">
+      <button type="button" class="btn btn-primary" id="pickBtn">选择图纸文件</button>
+    </div>
   </div>
 
   <div id="loadingBar" class="loading-bar">
@@ -578,6 +607,7 @@
 
 <!-- Pure-frontend modules -->
 <script src="js/image-loader.js"></script>
+<script src="js/file-grouper.js"></script>
 <script src="js/parser.js"></script>
 <script src="js/clusterer.js"></script>
 <script src="js/exporter.js"></script>

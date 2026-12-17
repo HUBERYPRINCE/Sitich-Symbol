@@ -8,6 +8,8 @@
   const dropzone = document.getElementById("dropzone");
   const fileInput = document.getElementById("fileInput");
   const pickBtn = document.getElementById("pickBtn");
+  const autoMergeToggle = document.getElementById("autoMergeToggle");
+  const mergeOptionLabel = document.getElementById("mergeOptionLabel");
   const loadingBar = document.getElementById("loadingBar");
   const loadingText = document.getElementById("loadingText");
   const workspace = document.getElementById("workspace");
@@ -174,52 +176,111 @@
     });
   });
 
+  if (mergeOptionLabel) {
+    mergeOptionLabel.addEventListener("click", (e) => e.stopPropagation());
+  }
+
   async function analyzeFilesLocally(fileList) {
     busy = true;
     const files = Array.from(fileList);
-    loadingText.textContent = `正在全自动识别 ${files.length} 个图纸文件并归类符号，请稍候...`;
+    const shouldAutoMerge = !autoMergeToggle || autoMergeToggle.checked;
+    const fileGroups = shouldAutoMerge
+      ? window.StitchFileGrouper.groupFilesForMerge(files)
+      : files.map((f) => ({ displayName: f.name || "图纸.png", isMerged: false, items: [{ file: f, filename: f.name || "图纸.png" }] }));
+
+    loadingText.textContent = `正在全自动识别 ${files.length} 个文件（${fileGroups.length} 套图纸）并归类符号，请稍候...`;
     loadingBar.classList.add("active");
     workspace.classList.remove("active");
 
     const results = [];
     try {
-      for (let idx = 0; idx < files.length; idx++) {
-        const file = files[idx];
-        const filename = file.name || `图纸_${idx + 1}.png`;
-        loadingText.textContent = `正在解析 (${idx + 1}/${files.length})：${filename} ...`;
+      for (let gIdx = 0; gIdx < fileGroups.length; gIdx++) {
+        const grp = fileGroups[gIdx];
+        const displayName = grp.displayName;
+        loadingText.textContent = `正在解析 (${gIdx + 1}/${fileGroups.length})：${displayName} ...`;
         await yieldFrame();
 
         try {
-          const img = await window.StitchImageLoader.loadInputImage(file);
-          const parsed = window.StitchParser.extractTableRows(img);
-          const clustered = window.StitchClusterer.clusterSymbolRows(parsed.main_rows);
+          const mergedMainRows = [];
+          const mergedSubRows = [];
+          const sourceLabels = [];
+          let totalBlocks = 0;
+          let firstHeaderUrls = null;
+          let nextSourceId = 1;
+          let mainCounter = 0;
+          let subCounter = 0;
+          let lastParseErr = null;
 
-          const totalMain = parsed.main_rows.length;
-          const blendedCount = parsed.main_rows.filter((r) => r.is_blended).length;
+          for (const item of grp.items) {
+            const pages = await window.StitchImageLoader.loadInputImages(item.file);
+            for (const pageImg of pages) {
+              const sid = nextSourceId++;
+              try {
+                const parsed = window.StitchParser.extractTableRows(pageImg);
+                totalBlocks += parsed.block_count;
+                if (!firstHeaderUrls && parsed.header_urls) {
+                  firstHeaderUrls = parsed.header_urls;
+                }
+                for (const r of parsed.main_rows) {
+                  mainCounter++;
+                  mergedMainRows.push({
+                    ...r,
+                    source_id: sid,
+                    row_index: mainCounter,
+                  });
+                }
+                for (const sr of parsed.sub_rows) {
+                  subCounter++;
+                  mergedSubRows.push({
+                    ...sr,
+                    source_id: sid,
+                    row_index: subCounter,
+                  });
+                }
+                sourceLabels.push(pageImg.pageLabel || item.filename);
+              } catch (pageErr) {
+                lastParseErr = pageErr;
+                // Multi-page PDF or multi-part group may contain cover/artwork pages; skip non-table pages if others succeed
+                if (pages.length === 1 && grp.items.length === 1) {
+                  throw pageErr;
+                }
+              }
+            }
+          }
+
+          if (mergedMainRows.length === 0) {
+            throw lastParseErr || new Error("未检测到有效的 4 列表格数据行。");
+          }
+
+          const clustered = window.StitchClusterer.clusterSymbolRows(mergedMainRows);
+          const totalMain = mergedMainRows.length;
+          const blendedCount = mergedMainRows.filter((r) => r.is_blended).length;
 
           results.push({
-            file_idx: idx,
+            file_idx: gIdx,
             ok: true,
-            filename,
+            filename: displayName,
+            source_files: sourceLabels,
             stats: {
-              block_count: parsed.block_count,
+              page_count: sourceLabels.length,
+              block_count: totalBlocks,
               total_main: totalMain,
               blended_count: blendedCount,
               group_count: clustered.groups.length,
               grouped_items: totalMain - clustered.singles.length,
               single_count: clustered.singles.length,
-              sub_count: parsed.sub_rows.length,
+              sub_count: mergedSubRows.length,
             },
-            header_urls: parsed.header_urls,
+            header_urls: firstHeaderUrls,
             groups: clustered.groups,
             singles: clustered.singles,
-            sub_rows: parsed.sub_rows,
+            sub_rows: mergedSubRows,
           });
         } catch (err) {
           results.push({
-            file_idx: idx,
+            file_idx: gIdx,
             ok: false,
-            filename,
+            filename: displayName,
             error: err && err.message ? err.message : String(err),
           });
         }
@@ -251,8 +312,12 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "file-tab" + (idx === activeIdx ? " active" : "") + (!f.ok ? " error" : "");
-      const badge = f.ok ? `${f.stats.total_main}色 / ${f.stats.group_count}组` : "失败";
+      const pagePrefix = f.ok && f.stats.page_count > 1 ? `合并${f.stats.page_count}页 · ` : "";
+      const badge = f.ok ? `${pagePrefix}${f.stats.total_main}色 / ${f.stats.group_count}组` : "失败";
       btn.innerHTML = `<span>${escapeHtml(f.filename)}</span><span class="pill">${badge}</span>`;
+      if (f.source_files && f.source_files.length > 1) {
+        btn.title = `已合并：${f.source_files.join(" + ")}`;
+      }
       btn.addEventListener("click", () => {
         activeIdx = idx;
         renderFileTabs();
@@ -276,7 +341,9 @@
     }
 
     const st = file.stats;
+    const mergeTitle = file.source_files && file.source_files.length > 1 ? ` title="${escapeHtml(file.source_files.join(" + "))}"` : "";
     statsRow.innerHTML = `
+      ${st.page_count > 1 ? `<div class="stat-chip"${mergeTitle}>合并页数：<b>${st.page_count}</b> 页</div>` : ""}
       <div class="stat-chip">识别分栏：<b>${st.block_count}</b> 栏</div>
       <div class="stat-chip">主表总数：<b>${st.total_main}</b> 色</div>
       ${st.blended_count > 0 ? `<div class="stat-chip">含合股：<b>${st.blended_count}</b> 色</div>` : ""}

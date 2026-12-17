@@ -13,7 +13,7 @@ from collections import OrderedDict
 from typing import Dict, List
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from core.clusterer import cluster_symbol_rows
@@ -24,7 +24,8 @@ from core.exporter import (
     render_pdf_bytes,
     render_png_bytes,
 )
-from core.parser import extract_table_rows, load_input_image
+from core.grouper import group_files_for_merge
+from core.parser import extract_table_rows, load_input_images
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX_HTML_PATH = os.path.join(BASE_DIR, "static", "index.html")
@@ -85,7 +86,10 @@ def index() -> HTMLResponse:
 
 
 @app.post("/api/analyze")
-async def analyze_files(files: List[UploadFile] = File(...)) -> JSONResponse:
+async def analyze_files(
+    files: List[UploadFile] = File(...),
+    auto_merge: bool = Form(True),
+) -> JSONResponse:
     if not files:
         raise HTTPException(status_code=400, detail="请至少上传一个图纸文件。")
 
@@ -93,51 +97,119 @@ async def analyze_files(files: List[UploadFile] = File(...)) -> JSONResponse:
     stored_records: List[Dict[str, object]] = []
     ui_files: List[Dict[str, object]] = []
 
+    raw_uploads: List[Dict[str, object]] = []
     for idx, upload in enumerate(files):
         filename = os.path.basename(upload.filename or f"图纸_{idx + 1}.png")
+        raw_bytes = await upload.read()
+        raw_uploads.append({"filename": filename, "bytes": raw_bytes})
+
+    if auto_merge:
+        file_groups = group_files_for_merge(raw_uploads)
+    else:
+        file_groups = [
+            {"display_name": u["filename"], "is_merged": False, "items": [{"file": u, "filename": u["filename"]}]}
+            for u in raw_uploads
+        ]
+
+    for g_idx, grp in enumerate(file_groups):
+        display_name = str(grp["display_name"])
         try:
-            raw_bytes = await upload.read()
-            if not raw_bytes:
-                raise ValueError("上传的文件为空")
-            img = load_input_image(raw_bytes, filename)
-            parsed = extract_table_rows(img)
-            clustered = cluster_symbol_rows(parsed["main_rows"])
+            merged_main_rows: List[Dict[str, object]] = []
+            merged_sub_rows: List[Dict[str, object]] = []
+            source_labels: List[str] = []
+            total_blocks = 0
+            first_header_imgs = None
+            next_source_id = 1
+            main_counter = 0
+            sub_counter = 0
+            last_parse_err: Exception | None = None
+
+            for item in grp["items"]:
+                u = item["file"]
+                fname = str(item["filename"])
+                raw_bytes = u["bytes"]
+                if not raw_bytes:
+                    raise ValueError(f"上传的文件为空: {fname}")
+
+                pages = load_input_images(raw_bytes, fname)
+                for page_bgr, page_label in pages:
+                    sid = next_source_id
+                    next_source_id += 1
+                    try:
+                        parsed = extract_table_rows(page_bgr)
+                        total_blocks += int(parsed["block_count"])
+                        if first_header_imgs is None and parsed["header_imgs"] is not None:
+                            first_header_imgs = parsed["header_imgs"]
+                        for r in parsed["main_rows"]:
+                            main_counter += 1
+                            merged_main_rows.append(
+                                {
+                                    **r,
+                                    "source_id": sid,
+                                    "row_index": main_counter,
+                                }
+                            )
+                        for sr in parsed["sub_rows"]:
+                            sub_counter += 1
+                            merged_sub_rows.append(
+                                {
+                                    **sr,
+                                    "source_id": sid,
+                                    "row_index": sub_counter,
+                                }
+                            )
+                        source_labels.append(page_label)
+                    except Exception as page_err:
+                        last_parse_err = page_err
+                        if len(pages) == 1 and len(grp["items"]) == 1:
+                            raise
+
+            if not merged_main_rows:
+                if last_parse_err is not None:
+                    raise last_parse_err
+                raise ValueError("未检测到有效的 4 列表格数据行。")
+
+            clustered = cluster_symbol_rows(merged_main_rows)
 
             rec = {
                 "ok": True,
-                "filename": filename,
-                "block_count": parsed["block_count"],
-                "header_imgs": parsed["header_imgs"],
+                "filename": display_name,
+                "page_count": len(source_labels),
+                "source_files": source_labels,
+                "block_count": total_blocks,
+                "header_imgs": first_header_imgs,
                 "groups": clustered["groups"],
                 "singles": clustered["singles"],
-                "sub_rows": parsed["sub_rows"],
+                "sub_rows": merged_sub_rows,
             }
             stored_records.append(rec)
 
             header_urls = None
-            if parsed["header_imgs"]:
+            if first_header_imgs:
                 header_urls = {
-                    "seq_url": _b64_png(parsed["header_imgs"]["seq_png"]),
-                    "fabric_url": _b64_png(parsed["header_imgs"]["fabric_png"]),
-                    "chart_url": _b64_png(parsed["header_imgs"]["chart_png"]),
-                    "dmc_url": _b64_png(parsed["header_imgs"]["dmc_png"]),
+                    "seq_url": _b64_png(first_header_imgs["seq_png"]),
+                    "fabric_url": _b64_png(first_header_imgs["fabric_png"]),
+                    "chart_url": _b64_png(first_header_imgs["chart_png"]),
+                    "dmc_url": _b64_png(first_header_imgs["dmc_png"]),
                 }
 
-            total_main = len(parsed["main_rows"])
-            blended_count = sum(1 for r in parsed["main_rows"] if r.get("is_blended"))
+            total_main = len(merged_main_rows)
+            blended_count = sum(1 for r in merged_main_rows if r.get("is_blended"))
             ui_files.append(
                 {
-                    "file_idx": idx,
+                    "file_idx": g_idx,
                     "ok": True,
-                    "filename": filename,
+                    "filename": display_name,
+                    "source_files": source_labels,
                     "stats": {
-                        "block_count": parsed["block_count"],
+                        "page_count": len(source_labels),
+                        "block_count": total_blocks,
                         "total_main": total_main,
                         "blended_count": blended_count,
                         "group_count": len(clustered["groups"]),
                         "grouped_items": total_main - len(clustered["singles"]),
                         "single_count": len(clustered["singles"]),
-                        "sub_count": len(parsed["sub_rows"]),
+                        "sub_count": len(merged_sub_rows),
                     },
                     "header_urls": header_urls,
                     "groups": [
@@ -150,17 +222,17 @@ async def analyze_files(files: List[UploadFile] = File(...)) -> JSONResponse:
                         for g in clustered["groups"]
                     ],
                     "singles": [_serialize_item_for_ui(it) for it in clustered["singles"]],
-                    "sub_rows": [_serialize_item_for_ui(it) for it in parsed["sub_rows"]],
+                    "sub_rows": [_serialize_item_for_ui(it) for it in merged_sub_rows],
                 }
             )
         except Exception as exc:
             err_msg = str(exc)
-            stored_records.append({"ok": False, "filename": filename, "error": err_msg})
+            stored_records.append({"ok": False, "filename": display_name, "error": err_msg})
             ui_files.append(
                 {
-                    "file_idx": idx,
+                    "file_idx": g_idx,
                     "ok": False,
-                    "filename": filename,
+                    "filename": display_name,
                     "error": err_msg,
                 }
             )

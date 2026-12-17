@@ -390,9 +390,11 @@ def _format_banner_subtitle(
     sub_count: int,
     layout: str,
     page_tag: str,
+    page_count: int = 1,
 ) -> str:
     return (
-        f"主表共 {total_main} 色"
+        (f"合并 {page_count} 页  |  " if page_count > 1 else "")
+        + f"主表共 {total_main} 色"
         + (f"（含合股 {blended_count} 色）" if blended_count else "")
         + f"  |  同形状成组 {group_count} 组  |  独立符号 {single_count} 个"
         + (f"  |  副表 {sub_count} 行" if sub_count else "")
@@ -417,6 +419,7 @@ def _build_layout_blocks(
     singles = result.get("singles", [])
     sub_rows = result.get("sub_rows", [])
     header_imgs = result.get("header_imgs")
+    page_count = int(result.get("page_count") or 1)
     total_main = sum(int(g["count"]) for g in groups) + len(singles)
     blended_count = sum(1 for g in groups for it in g["items"] if it.get("is_blended")) + sum(
         1 for it in singles if it.get("is_blended")
@@ -435,6 +438,7 @@ def _build_layout_blocks(
             len(sub_rows),
             layout,
             f"{PAGE_MODE_LABELS[page_mode]}·{ORIENTATION_LABELS[orientation]}",
+            page_count=page_count,
         ),
         width=content_w,
     )
@@ -526,6 +530,7 @@ def _render_single_page_a4_canvas(
     singles = result.get("singles", [])
     sub_rows = result.get("sub_rows", [])
     header_imgs = result.get("header_imgs")
+    page_count = int(result.get("page_count") or 1)
     total_main = sum(int(g["count"]) for g in groups) + len(singles)
     blended_count = sum(1 for g in groups for it in g["items"] if it.get("is_blended")) + sum(
         1 for it in singles if it.get("is_blended")
@@ -570,7 +575,7 @@ def _render_single_page_a4_canvas(
         card_w = 556
         group_heights = [c.height for c in group_cards]
         min_cols = 3 if len(group_cards) >= 3 else max(1, len(group_cards))
-        max_cols = min(9, max(min_cols, len(group_cards)))
+        max_cols = min(12, max(min_cols, len(group_cards)))
 
         best_cfg = None
         for n_cols in range(min_cols, max_cols + 1):
@@ -619,6 +624,7 @@ def _render_single_page_a4_canvas(
                 len(sub_rows),
                 layout,
                 f"单页{ORIENTATION_LABELS[orientation]}",
+                page_count=page_count,
             ),
             width=w_v,
         )
@@ -654,7 +660,7 @@ def _render_single_page_a4_canvas(
         cand_widths = sorted(
             {
                 max(min_w, int(round(usable_w * mult)))
-                for mult in (0.85, 0.95, 1.0, 1.08, 1.16, 1.25, 1.35, 1.48, 1.62, 1.78, 1.95, 2.15, 2.40)
+                for mult in (0.85, 0.95, 1.0, 1.08, 1.16, 1.25, 1.35, 1.48, 1.62, 1.78, 1.95, 2.15, 2.40, 2.70, 3.05, 3.40)
             }
         )
         group_sizes = [(c.width, c.height) for c in group_cards]
@@ -686,6 +692,7 @@ def _render_single_page_a4_canvas(
                 len(sub_rows),
                 layout,
                 f"单页{ORIENTATION_LABELS[orientation]}",
+                page_count=page_count,
             ),
             width=w_v,
         )

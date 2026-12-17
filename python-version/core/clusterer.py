@@ -187,18 +187,29 @@ def _clean_row_dict(row: Dict[str, object]) -> Dict[str, object]:
 def cluster_symbol_rows(main_rows: List[Dict[str, object]]) -> Dict[str, object]:
     """Group main symbol rows by foreground shape, ignoring colors and keeping order."""
     boxes = [_detect_square_box(row["fabric_bgr"]) for row in main_rows]
-    valid_boxes = [b for b in boxes if b is not None]
-    if valid_boxes:
-        med_h = int(round(float(np.median([b[1] - b[0] for b in valid_boxes]))))
-        med_w = int(round(float(np.median([b[3] - b[2] for b in valid_boxes]))))
-    else:
-        sample_h, sample_w = main_rows[0]["fabric_bgr"].shape[:2]
-        med_h = max(12, int(round(sample_h * 0.72)))
-        med_w = max(12, int(round(sample_w * 0.55)))
+
+    # Compute median symbol box dimensions per source_id so multi-page charts of varying resolutions normalize accurately
+    by_source: Dict[int, List[int]] = {}
+    for idx, row in enumerate(main_rows):
+        sid = int(row.get("source_id", 0))
+        by_source.setdefault(sid, []).append(idx)
+
+    source_medians: Dict[int, Tuple[int, int]] = {}
+    for sid, idxs in by_source.items():
+        valid_boxes = [boxes[i] for i in idxs if boxes[i] is not None]
+        if valid_boxes:
+            mh = int(round(float(np.median([b[1] - b[0] for b in valid_boxes]))))
+            mw = int(round(float(np.median([b[3] - b[2] for b in valid_boxes]))))
+        else:
+            sample_h, sample_w = main_rows[idxs[0]]["fabric_bgr"].shape[:2]
+            mh = max(12, int(round(sample_h * 0.72)))
+            mw = max(12, int(round(sample_w * 0.55)))
+        source_medians[sid] = (mh, mw)
 
     feats: List[Tuple[int, str, Optional[np.ndarray]]] = []
     for idx, (row, box) in enumerate(zip(main_rows, boxes)):
-        kind, mask = _analyze_symbol_cell(row["fabric_bgr"], box, med_h, med_w)
+        mh, mw = source_medians[int(row.get("source_id", 0))]
+        kind, mask = _analyze_symbol_cell(row["fabric_bgr"], box, mh, mw)
         feats.append((idx, kind, mask))
 
     sym_indices = [idx for idx, kind, mask in feats if kind == "symbol" and mask is not None]

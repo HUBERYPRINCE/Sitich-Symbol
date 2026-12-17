@@ -16,26 +16,32 @@ import numpy as np
 from PIL import Image
 
 
-def load_input_image(file_bytes: bytes, filename: str) -> np.ndarray:
-    """Decode an uploaded image (JPG/PNG/BMP/WEBP/TIF/TIFF) or PDF page 1 into BGR uint8."""
+def load_input_images(file_bytes: bytes, filename: str, max_pages: int = 20) -> List[Tuple[np.ndarray, str]]:
+    """Decode an uploaded image or all pages of a PDF (up to max_pages) into BGR uint8."""
     ext = ("." + filename.rsplit(".", 1)[-1].lower()) if "." in filename else ""
     if ext == ".pdf":
         doc = fitz.open(stream=file_bytes, filetype="pdf")
         try:
             if len(doc) == 0:
                 raise ValueError(f"PDF 文件不包含任何页面: {filename}")
-            page = doc[0]
-            # Render at ~300 DPI relative to 72pt PDF units (capped to avoid excessive RAM)
-            max_dim = max(page.rect.width, page.rect.height, 1.0)
-            zoom = min(300.0 / 72.0, 4800.0 / max_dim)
-            zoom = max(zoom, 2.0)
-            pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
-            arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-            if pix.n == 3:
-                return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
-            if pix.n == 4:
-                return cv2.cvtColor(arr, cv2.COLOR_RGBA2BGR)
-            return cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+            total = min(len(doc), max_pages)
+            out: List[Tuple[np.ndarray, str]] = []
+            for p_idx in range(total):
+                page = doc[p_idx]
+                max_dim = max(page.rect.width, page.rect.height, 1.0)
+                zoom = min(300.0 / 72.0, 4800.0 / max_dim)
+                zoom = max(zoom, 2.0)
+                pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+                arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                if pix.n == 3:
+                    bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                elif pix.n == 4:
+                    bgr = cv2.cvtColor(arr, cv2.COLOR_RGBA2BGR)
+                else:
+                    bgr = cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+                label = f"{filename}#P{p_idx + 1}" if len(doc) > 1 else filename
+                out.append((bgr, label))
+            return out
         finally:
             doc.close()
 
@@ -43,12 +49,17 @@ def load_input_image(file_bytes: bytes, filename: str) -> np.ndarray:
     buf = np.frombuffer(file_bytes, dtype=np.uint8)
     img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
     if img is not None and img.size > 0:
-        return img
+        return [(img, filename)]
 
     # Fallback to Pillow (handles multi-mode TIFF, CMYK, L, P, etc.)
     with Image.open(io.BytesIO(file_bytes)) as pil_img:
         rgb = pil_img.convert("RGB")
-        return cv2.cvtColor(np.asarray(rgb, dtype=np.uint8), cv2.COLOR_RGB2BGR)
+        return [(cv2.cvtColor(np.asarray(rgb, dtype=np.uint8), cv2.COLOR_RGB2BGR), filename)]
+
+
+def load_input_image(file_bytes: bytes, filename: str) -> np.ndarray:
+    """Decode an uploaded image (JPG/PNG/BMP/WEBP/TIF/TIFF) or PDF page 1 into BGR uint8."""
+    return load_input_images(file_bytes, filename, max_pages=1)[0][0]
 
 
 def _merge_positions(indices: np.ndarray, max_gap: int = 2) -> List[int]:
@@ -282,11 +293,6 @@ def extract_table_rows(img: np.ndarray) -> Dict[str, object]:
         dark_bar_row = (gray[y0:y1, x0 + 2 : x4 - 1] < 155).mean(axis=1)
         hsv = cv2.cvtColor(sub_img, cv2.COLOR_BGR2HSV)
         sat_hdr_row = ((hsv[:, :, 1] > 40) & (hsv[:, :, 2] < 215)).mean(axis=1)
-        chroma = sub_img.max(axis=2).astype(np.int16) - sub_img.min(axis=2).astype(np.int16)
-        bright_sat_mask = (hsv[:, :, 1] > 45) & (chroma > 30)
-        bright_sat_row = bright_sat_mask.mean(axis=1)
-        col0_end = max(1, min(sub_img.shape[1], (x1 - 1) - (x0 + 2)))
-        col0_sat_row = bright_sat_mask[:, :col0_end].mean(axis=1)
 
         raw_spans: List[Tuple[int, int, bool, bool]] = []
         data_heights: List[int] = []
@@ -302,7 +308,6 @@ def extract_table_rows(img: np.ndarray) -> Dict[str, object]:
                 blue_row[ry0:ry1].mean() > 0.38
                 or dark_bar_row[ry0:ry1].mean() > 0.55
                 or sat_hdr_row[ry0:ry1].mean() > 0.45
-                or (bright_sat_row[ry0:ry1].mean() > 0.50 and col0_sat_row[ry0:ry1].mean() > 0.35)
             )
             has_mid = False
             if not is_hdr:
