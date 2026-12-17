@@ -13,7 +13,7 @@ from collections import OrderedDict
 from typing import Dict, List
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from core.clusterer import cluster_symbol_rows
@@ -46,6 +46,7 @@ def _serialize_item_for_ui(item: Dict[str, object]) -> Dict[str, object]:
         "row_index": item["row_index"],
         "block_index": item["block_index"],
         "is_blended": bool(item.get("is_blended", False)),
+        "suggestion": item.get("suggestion"),
         "seq_url": _b64_png(item["seq_png"]),
         "fabric_url": _b64_png(item["fabric_png"]),
         "chart_url": _b64_png(item["chart_png"]),
@@ -239,6 +240,49 @@ async def analyze_files(
 
     _store_job(job_id, stored_records)
     return JSONResponse({"job_id": job_id, "files": ui_files})
+
+
+@app.post("/api/merge-singleton/{job_id}/{file_idx}")
+def merge_singleton(
+    job_id: str,
+    file_idx: int,
+    payload: Dict[str, object] = Body(...),
+) -> JSONResponse:
+    row_index = payload.get("row_index")
+    target_group_id = payload.get("target_group_id")
+    if row_index is None or not target_group_id:
+        raise HTTPException(status_code=400, detail="缺少 row_index 或 target_group_id 参数。")
+    try:
+        row_index_int = int(row_index)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="row_index 必须是整数。")
+
+    with _JOB_LOCK:
+        records = _JOB_STORE.get(job_id)
+        if records is None:
+            raise HTTPException(status_code=404, detail="分析会话已过期或不存在，请重新上传图纸。")
+        if file_idx < 0 or file_idx >= len(records):
+            raise HTTPException(status_code=404, detail="指定的文件序号不存在。")
+        rec = records[file_idx]
+        if not rec.get("ok"):
+            raise HTTPException(status_code=400, detail=str(rec.get("error") or "该文件未能成功解析"))
+
+        singles: List[Dict[str, object]] = rec["singles"]
+        groups: List[Dict[str, object]] = rec["groups"]
+        s_idx = next((i for i, it in enumerate(singles) if int(it["row_index"]) == row_index_int), -1)
+        if s_idx < 0:
+            raise HTTPException(status_code=404, detail="未在独立符号区找到该条目。")
+        target_grp = next((g for g in groups if g["group_id"] == str(target_group_id)), None)
+        if target_grp is None:
+            raise HTTPException(status_code=404, detail="目标分组不存在。")
+
+        moved = singles.pop(s_idx)
+        moved["suggestion"] = None
+        target_grp["items"].append(moved)
+        target_grp["items"].sort(key=lambda it: int(it["row_index"]))
+        target_grp["count"] = len(target_grp["items"])
+
+    return JSONResponse({"ok": True})
 
 
 def _validate_export_params(layout: str, orientation: str, page_mode: str) -> str:

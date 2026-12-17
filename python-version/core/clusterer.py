@@ -171,6 +171,57 @@ def _prepare_templates(mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.nda
     return f, gxn, gyn, fp, gxp, gyp, float(mask.mean())
 
 
+def _bbox_norm_mask(mask: np.ndarray) -> Tuple[np.ndarray, float]:
+    """Crop foreground tight bbox and center aspect-preserving into 38x38 inside 48x48."""
+    ys, xs = np.where(mask > 0)
+    if len(ys) < 10:
+        return mask.astype(np.float32), 1.0
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    bh, bw = max(1, y1 - y0), max(1, x1 - x0)
+    scale = 38.0 / float(max(bh, bw))
+    nh = max(1, min(42, int(round(bh * scale))))
+    nw = max(1, min(42, int(round(bw * scale))))
+    crop = mask[y0:y1, x0:x1].astype(np.float32)
+    resized = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA)
+    canvas = np.zeros((48, 48), dtype=np.float32)
+    oy = (48 - nh) // 2
+    ox = (48 - nw) // 2
+    canvas[oy : oy + nh, ox : ox + nw] = resized
+    return canvas, float(bh) / float(bw)
+
+
+def _prepare_soft_templates(mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
+    """Stroke-tolerant blurred templates for top-1 singleton merge suggestions."""
+    pad = 5
+    norm_mask, ar = _bbox_norm_mask(mask)
+    f = cv2.GaussianBlur(norm_mask, (9, 9), 2.0).astype(np.float32)
+    gx = cv2.Sobel(f, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(f, cv2.CV_32F, 0, 1, ksize=3)
+    gnorm = float(np.sqrt(float((gx * gx + gy * gy).sum()))) + 1e-6
+    gxn = (gx / gnorm).astype(np.float32)
+    gyn = (gy / gnorm).astype(np.float32)
+
+    fp = cv2.copyMakeBorder(f, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0.0).astype(np.float32)
+    gxp = cv2.copyMakeBorder(gxn, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0.0).astype(np.float32)
+    gyp = cv2.copyMakeBorder(gyn, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0.0).astype(np.float32)
+    return f, gxn, gyn, fp, gxp, gyp, ar
+
+
+def _soft_pair_score(
+    s1: Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float],
+    s2: Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float],
+) -> float:
+    f1, gx1, gy1, fp1, gxp1, gyp1, ar1 = s1
+    f2, gx2, gy2, fp2, gxp2, gyp2, ar2 = s2
+    if min(ar1, ar2) / max(ar1, ar2, 1e-6) < 0.65:
+        return 0.0
+    r_cc = cv2.matchTemplate(fp1, f2, cv2.TM_CCOEFF_NORMED)
+    r_g = cv2.matchTemplate(gxp1, gx2, cv2.TM_CCORR) + cv2.matchTemplate(gyp1, gy2, cv2.TM_CCORR)
+    comb = 0.60 * np.maximum(0.0, r_cc) + 0.40 * np.maximum(0.0, r_g)
+    return float(comb.max())
+
+
 def _clean_row_dict(row: Dict[str, object]) -> Dict[str, object]:
     """Return serializable row payload without raw numpy arrays."""
     return {
@@ -288,7 +339,47 @@ def cluster_symbol_rows(main_rows: List[Dict[str, object]]) -> Dict[str, object]
             }
         )
 
-    singles_out = [_clean_row_dict(main_rows[idx]) for idx in single_indices]
+    # Top-1 stroke-tolerant suggestion for each symbol singleton (e.g. bold vs thin font variants)
+    sym_pos_by_row = {row_idx: pos for pos, row_idx in enumerate(sym_indices)}
+    soft_cache: Dict[int, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]] = {}
+
+    def _get_soft(row_idx: int):
+        if row_idx not in soft_cache:
+            soft_cache[row_idx] = _prepare_soft_templates(feats[row_idx][2])
+        return soft_cache[row_idx]
+
+    symbol_group_candidates: List[Tuple[str, List[int]]] = []
+    for g_idx, (members, tag) in enumerate(multi_groups):
+        if not tag:
+            symbol_group_candidates.append((groups_out[g_idx]["group_id"], members[:3]))
+
+    singles_out: List[Dict[str, object]] = []
+    for idx in single_indices:
+        item = _clean_row_dict(main_rows[idx])
+        item["suggestion"] = None
+        if feats[idx][1] == "symbol" and feats[idx][2] is not None and symbol_group_candidates:
+            s_pos = sym_pos_by_row.get(idx)
+            s_soft = _get_soft(idx)
+            best_group_id: Optional[str] = None
+            best_score = 0.0
+            for group_id, sample_members in symbol_group_candidates:
+                group_best = 0.0
+                for m_idx in sample_members:
+                    m_pos = sym_pos_by_row.get(m_idx)
+                    orig_score = float(sim_mat[s_pos, m_pos]) if (s_pos is not None and m_pos is not None) else 0.0
+                    soft_score = _soft_pair_score(s_soft, _get_soft(m_idx))
+                    pair_score = max(orig_score, soft_score)
+                    if pair_score > group_best:
+                        group_best = pair_score
+                if group_best > best_score:
+                    best_score = group_best
+                    best_group_id = group_id
+            if best_group_id is not None and best_score >= 0.58:
+                item["suggestion"] = {
+                    "group_id": best_group_id,
+                    "score": int(round(best_score * 100)),
+                }
+        singles_out.append(item)
 
     return {
         "groups": groups_out,

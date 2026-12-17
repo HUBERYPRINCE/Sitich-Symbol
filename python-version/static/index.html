@@ -395,6 +395,39 @@
     border-radius: 4px;
     margin-bottom: 2px;
   }
+  .v4-table tr.suggest-row td {
+    background: #fffbeb;
+    padding: 4px 8px;
+    border-top: 1px dashed #fcd34d;
+  }
+  .suggest-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: #92400e;
+  }
+  .suggest-merge-btn {
+    border: 1px solid #d97706;
+    background: #fef3c7;
+    color: #92400e;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .suggest-merge-btn:hover {
+    background: #d97706;
+    color: #fff;
+  }
+  .suggest-merge-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
 
   /* Layout: horizontal4 & compact2 */
   .grid-strips {
@@ -738,20 +771,22 @@
 
     // 2. Singles section
     if (file.singles.length > 0) {
+      const suggestCount = file.singles.filter((it) => it.suggestion).length;
+      const suggestTip = suggestCount > 0 ? ` · 发现 ${suggestCount} 个疑似变体，可一键确认合入` : "";
       html += `<div class="section-box">`;
-      html += `<h2 class="section-title"><span class="section-bar slate"></span>独立符号区（仅出现 1 次，共 ${file.singles.length} 色）</h2>`;
+      html += `<h2 class="section-title"><span class="section-bar slate"></span>独立符号区（仅出现 1 次，共 ${file.singles.length} 色${suggestTip}）</h2>`;
       if (activeLayout === "vertical4") {
         html += `<div class="grid-vertical4">`;
         const nCols = Math.min(4, Math.max(1, Math.ceil(file.singles.length / 8)));
         const chunkSz = Math.ceil(file.singles.length / nCols);
         for (let i = 0; i < file.singles.length; i += chunkSz) {
           const chunk = file.singles.slice(i, i + chunkSz);
-          html += renderVertical4Card(`独立符号 ${i + 1}~${i + chunk.length}`, chunk, file.header_urls, "slate");
+          html += renderVertical4Card(`独立符号 ${i + 1}~${i + chunk.length}`, chunk, file.header_urls, "slate", true);
         }
         html += `</div>`;
       } else {
         html += `<div class="grid-strips">`;
-        html += renderStripCard(`独立符号汇总（共 ${file.singles.length} 色）`, file.singles, activeLayout === "compact2", "slate");
+        html += renderStripCard(`独立符号汇总（共 ${file.singles.length} 色）`, file.singles, activeLayout === "compact2", "slate", true);
         html += `</div>`;
       }
       html += `</div>`;
@@ -769,7 +804,7 @@
     previewArea.innerHTML = html;
   }
 
-  function renderVertical4Card(title, items, headerUrls, headVariant) {
+  function renderVertical4Card(title, items, headerUrls, headVariant, showSuggestions = false) {
     const hClass = headVariant ? ` ${headVariant}` : "";
     let thead = `<thead><tr>`;
     if (headerUrls) {
@@ -791,6 +826,16 @@
         <td><img class="${b ? "sym-tall" : ""}" src="${it.chart_url}" alt="图纸" /></td>
         <td><img class="${b ? "tall" : ""}" src="${it.dmc_url}" alt="DMC" /></td>
       </tr>`;
+      if (showSuggestions && it.suggestion) {
+        tbody += `<tr class="suggest-row">
+          <td colspan="4">
+            <div class="suggest-inner">
+              <span>疑似 <b>${escapeHtml(it.suggestion.group_id)}</b>（相似度 ${it.suggestion.score}%）</span>
+              <button type="button" class="suggest-merge-btn" data-row-index="${it.row_index}" data-target-group="${escapeHtml(it.suggestion.group_id)}">确认合入</button>
+            </div>
+          </td>
+        </tr>`;
+      }
     }
     tbody += `</tbody>`;
 
@@ -800,7 +845,7 @@
     </div>`;
   }
 
-  function renderStripCard(title, items, compact, headVariant) {
+  function renderStripCard(title, items, compact, headVariant, showSuggestions = false) {
     const hClass = headVariant ? ` ${headVariant}` : "";
     const maxCols = 16;
     let bodyHtml = "";
@@ -830,6 +875,14 @@
           }).join("") +
           `</tr>`;
       }
+      if (showSuggestions && chunk.some((it) => it.suggestion)) {
+        bodyHtml += `<tr>${compact ? "" : `<th class="row-lbl">疑似</th>`}` +
+          chunk.map((it) => {
+            if (!it.suggestion) return `<td></td>`;
+            return `<td style="background:#fffbeb;padding:3px 2px;"><button type="button" class="suggest-merge-btn" data-row-index="${it.row_index}" data-target-group="${escapeHtml(it.suggestion.group_id)}" title="相似度 ${it.suggestion.score}%">合入 ${escapeHtml(it.suggestion.group_id)}</button></td>`;
+          }).join("") +
+          `</tr>`;
+      }
       bodyHtml += `</tbody></table>`;
     }
     return `<div class="strip-card">
@@ -837,6 +890,43 @@
       <div class="strip-scroll">${bodyHtml}</div>
     </div>`;
   }
+
+  previewArea.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".suggest-merge-btn");
+    if (!btn || !currentJobId) return;
+    const file = filesData[activeIdx];
+    if (!file || !file.ok) return;
+    const rowIndex = Number(btn.dataset.rowIndex);
+    const targetGroupId = btn.dataset.targetGroup;
+    btn.disabled = true;
+    try {
+      const resp = await fetch(`/api/merge-singleton/${currentJobId}/${activeIdx}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row_index: rowIndex, target_group_id: targetGroupId }),
+      });
+      if (!resp.ok) {
+        const err = await resp.text();
+        throw new Error(err || "合入失败");
+      }
+      const sIdx = file.singles.findIndex((it) => it.row_index === rowIndex);
+      const targetGroup = file.groups.find((g) => g.group_id === targetGroupId);
+      if (sIdx >= 0 && targetGroup) {
+        const [moved] = file.singles.splice(sIdx, 1);
+        moved.suggestion = null;
+        targetGroup.items.push(moved);
+        targetGroup.items.sort((a, b) => a.row_index - b.row_index);
+        targetGroup.count = targetGroup.items.length;
+        file.stats.single_count = file.singles.length;
+        file.stats.grouped_items = file.stats.total_main - file.singles.length;
+        renderFileTabs();
+        renderActiveFile();
+      }
+    } catch (err) {
+      btn.disabled = false;
+      alert("合入失败：" + err.message);
+    }
+  });
 
   function escapeHtml(s) {
     return String(s || "").replace(/[&<>"']/g, (ch) => ({

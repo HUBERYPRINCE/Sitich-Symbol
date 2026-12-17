@@ -524,6 +524,85 @@
     return best;
   }
 
+  function bboxNormMask(mask) {
+    const S = 48;
+    let y0 = S, y1 = -1, x0 = S, x1 = -1;
+    for (let y = 0; y < S; y++) {
+      const row = y * S;
+      for (let x = 0; x < S; x++) {
+        if (mask[row + x]) {
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+        }
+      }
+    }
+    if (y1 < y0 || x1 < x0) return { mask, aspect: 1.0 };
+    const ch = y1 - y0 + 1;
+    const cw = x1 - x0 + 1;
+    const sc = Math.min(38.0 / cw, 38.0 / ch);
+    const nw = Math.max(1, Math.round(cw * sc));
+    const nh = Math.max(1, Math.round(ch * sc));
+    const oy = Math.floor((S - nh) / 2);
+    const ox = Math.floor((S - nw) / 2);
+    const out = new Uint8Array(S * S);
+    for (let dy = 0; dy < nh; dy++) {
+      const sy = y0 + Math.min(ch - 1, Math.floor((dy + 0.5) / sc));
+      for (let dx = 0; dx < nw; dx++) {
+        const sx = x0 + Math.min(cw - 1, Math.floor((dx + 0.5) / sc));
+        out[(oy + dy) * S + (ox + dx)] = mask[sy * S + sx];
+      }
+    }
+    return { mask: out, aspect: cw / Math.max(1.0, ch) };
+  }
+
+  function prepareSoftTemplates(mask) {
+    const S = 48;
+    const pad = 5;
+    const { mask: normMask, aspect } = bboxNormMask(mask);
+    const maskF = new Float32Array(S * S);
+    let maskSum = 0;
+    for (let i = 0; i < S * S; i++) {
+      maskF[i] = normMask[i];
+      maskSum += normMask[i];
+    }
+    // Two passes of 5x5 sigma=1.4 approximates sigma=2.0 stroke-tolerant blur
+    const f = gaussianBlur5x5(gaussianBlur5x5(maskF, S, 1.4), S, 1.4);
+    const { gx, gy } = sobel3x3(f, S);
+    let gSq = 0;
+    for (let i = 0; i < S * S; i++) gSq += gx[i] * gx[i] + gy[i] * gy[i];
+    const gNorm = Math.sqrt(gSq) + 1e-6;
+    const gxn = new Float32Array(S * S);
+    const gyn = new Float32Array(S * S);
+    for (let i = 0; i < S * S; i++) {
+      gxn[i] = gx[i] / gNorm;
+      gyn[i] = gy[i] / gNorm;
+    }
+    let fMean = 0;
+    for (let i = 0; i < S * S; i++) fMean += f[i];
+    fMean /= S * S;
+    const fZero = new Float32Array(S * S);
+    let fZeroSq = 0;
+    for (let i = 0; i < S * S; i++) {
+      const v = f[i] - fMean;
+      fZero[i] = v;
+      fZeroSq += v * v;
+    }
+    const fZeroNorm = Math.sqrt(fZeroSq) + 1e-6;
+    return {
+      fZero,
+      fZeroNorm,
+      gxn,
+      gyn,
+      fp: padZero(f, S, pad),
+      gxp: padZero(gxn, S, pad),
+      gyp: padZero(gyn, S, pad),
+      area: maskSum / (S * S),
+      aspect,
+    };
+  }
+
   function cleanRow(row) {
     return {
       row_index: row.row_index,
@@ -663,7 +742,50 @@
       };
     });
 
-    const singlesOut = singleIndices.map((idx) => cleanRow(mainRows[idx]));
+    const singlesOut = singleIndices.map((idx) => {
+      const item = cleanRow(mainRows[idx]);
+      item.suggestion = null;
+      const feat = feats[idx];
+      if (feat.kind === "symbol" && feat.mask && multiGroups.length > 0) {
+        const sSoft = prepareSoftTemplates(feat.mask);
+        const sSymPos = symIndices.indexOf(idx);
+        let bestG = -1;
+        let bestScore = 0.0;
+        for (let gi = 0; gi < multiGroups.length; gi++) {
+          const members = multiGroups[gi].members;
+          // Only suggest symbol groups (not solid/diag special groups)
+          if (!members.length || feats[members[0]].kind !== "symbol") continue;
+          const sampleMembers = members.slice(0, 3);
+          let grpBest = 0.0;
+          for (const mIdx of sampleMembers) {
+            let origScore = 0.0;
+            const mSymPos = symIndices.indexOf(mIdx);
+            if (sSymPos >= 0 && mSymPos >= 0) {
+              origScore = simMat[sSymPos * nSyms + mSymPos];
+            }
+            const mSoft = prepareSoftTemplates(feats[mIdx].mask);
+            let softScore = 0.0;
+            const arRatio = Math.min(sSoft.aspect, mSoft.aspect) / Math.max(sSoft.aspect, mSoft.aspect, 1e-6);
+            if (arRatio >= 0.65) {
+              softScore = maxTemplateSimilarity(sSoft, mSoft);
+            }
+            const combined = Math.max(origScore, softScore);
+            if (combined > grpBest) grpBest = combined;
+          }
+          if (grpBest > bestScore) {
+            bestScore = grpBest;
+            bestG = gi;
+          }
+        }
+        if (bestG >= 0 && bestScore >= 0.58) {
+          item.suggestion = {
+            group_id: groupsOut[bestG].group_id,
+            score: Math.round(bestScore * 100),
+          };
+        }
+      }
+      return item;
+    });
     return { groups: groupsOut, singles: singlesOut };
   }
 

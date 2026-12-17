@@ -383,20 +383,22 @@
 
     // 2. Singles section
     if (file.singles.length > 0) {
+      const suggestCnt = file.singles.filter((it) => it.suggestion).length;
+      const suggestLegend = suggestCnt > 0 ? `<span class="section-legend">发现 ${suggestCnt} 个疑似变体，可一键确认合入</span>` : "";
       html += `<div class="section-box">`;
-      html += `<div class="section-header"><h2 class="section-title">独立符号 · ${file.singles.length} 色</h2></div>`;
+      html += `<div class="section-header"><h2 class="section-title">独立符号 · ${file.singles.length} 色</h2>${suggestLegend}</div>`;
       if (activeLayout === "vertical4") {
         html += `<div class="grid-vertical4">`;
         const nCols = Math.min(4, Math.max(1, Math.ceil(file.singles.length / 8)));
         const chunkSz = Math.ceil(file.singles.length / nCols);
         for (let i = 0; i < file.singles.length; i += chunkSz) {
           const chunk = file.singles.slice(i, i + chunkSz);
-          html += renderVertical4Card(`独立 ${i + 1}~${i + chunk.length}`, `${chunk.length} 色`, "", chunk);
+          html += renderVertical4Card(`独立 ${i + 1}~${i + chunk.length}`, `${chunk.length} 色`, "", chunk, true);
         }
         html += `</div>`;
       } else {
         html += `<div class="grid-strips">`;
-        html += renderStripCard("独立符号汇总", `${file.singles.length} 色`, "", file.singles, activeLayout === "compact2");
+        html += renderStripCard("独立符号汇总", `${file.singles.length} 色`, "", file.singles, activeLayout === "compact2", true);
         html += `</div>`;
       }
       html += `</div>`;
@@ -414,7 +416,30 @@
     previewArea.innerHTML = html;
   }
 
-  function renderVertical4Card(title, countLabel, tagText, items) {
+  previewArea.addEventListener("click", (e) => {
+    const btn = e.target.closest(".suggest-merge-btn");
+    if (!btn) return;
+    const file = filesData[activeIdx];
+    if (!file || !file.ok) return;
+    const rowIndex = parseInt(btn.dataset.rowIndex, 10);
+    const targetGroupId = btn.dataset.targetGroup;
+    const sPos = file.singles.findIndex((it) => it.row_index === rowIndex);
+    const targetGroup = file.groups.find((g) => g.group_id === targetGroupId);
+    if (sPos < 0 || !targetGroup) return;
+
+    const [moved] = file.singles.splice(sPos, 1);
+    delete moved.suggestion;
+    targetGroup.items.push(moved);
+    targetGroup.items.sort((a, b) => a.row_index - b.row_index);
+    targetGroup.count = targetGroup.items.length;
+
+    file.stats.single_count = file.singles.length;
+    file.stats.grouped_items = file.stats.total_main - file.singles.length;
+    renderFileTabs();
+    renderActiveFile();
+  });
+
+  function renderVertical4Card(title, countLabel, tagText, items, showSuggestions = false) {
     let tbody = `<tbody>`;
     for (const it of items) {
       const b = !!it.is_blended;
@@ -424,6 +449,14 @@
         <td><img class="sym-cell" src="${it.chart_url}" alt="图纸" /></td>
         <td><img class="${b ? "tall" : ""}" src="${it.dmc_url}" alt="DMC" /></td>
       </tr>`;
+      if (showSuggestions && it.suggestion) {
+        tbody += `<tr class="suggest-row"><td colspan="4">
+          <div class="suggest-inner">
+            <span>疑似 <b>${escapeHtml(it.suggestion.group_id)}</b>（相似度 ${it.suggestion.score}%）</span>
+            <button type="button" class="suggest-merge-btn" data-row-index="${it.row_index}" data-target-group="${escapeHtml(it.suggestion.group_id)}">确认合入</button>
+          </div>
+        </td></tr>`;
+      }
     }
     tbody += `</tbody>`;
 
@@ -439,7 +472,7 @@
     </div>`;
   }
 
-  function renderStripCard(title, countLabel, tagText, items, compact) {
+  function renderStripCard(title, countLabel, tagText, items, compact, showSuggestions = false) {
     const maxCols = 16;
     let bodyHtml = "";
     for (let start = 0; start < items.length; start += maxCols) {
@@ -476,6 +509,17 @@
             .map((it) => {
               const b = !!it.is_blended;
               return `<td class="${b ? "blended-cell" : ""}"><img class="txt${b ? " tall" : ""}" src="${it.dmc_url}" alt="DMC" /></td>`;
+            })
+            .join("") +
+          `</tr>`;
+      }
+      if (showSuggestions && chunk.some((it) => it.suggestion)) {
+        bodyHtml +=
+          `<tr>${compact ? "" : `<th class="row-lbl">疑似</th>`}` +
+          chunk
+            .map((it) => {
+              if (!it.suggestion) return `<td></td>`;
+              return `<td style="background:#f0f7ff;"><button type="button" class="suggest-merge-btn" data-row-index="${it.row_index}" data-target-group="${escapeHtml(it.suggestion.group_id)}" title="相似度 ${it.suggestion.score}%">合入${escapeHtml(it.suggestion.group_id)}</button></td>`;
             })
             .join("") +
           `</tr>`;
