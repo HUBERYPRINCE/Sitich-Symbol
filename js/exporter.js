@@ -30,23 +30,23 @@
   const FONT_FAMILY =
     '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif';
 
-  // Apple HIG light neutral palette (print-friendly & ink-saving)
+  // Print-crisp neutral slate palette (clearly visible grids even when scaled onto 1 A4 page)
   const C = {
     bg: "#FFFFFF",
-    cardHeadBg: "#F9F9FB",
-    pillBg: "#EFEFF4",
-    pillText: "#3A3A3C",
+    cardHeadBg: "#EEF2F7",
+    pillBg: "#DCE4EF",
+    pillText: "#1E293B",
     textPrimary: "#1D1D1F",
-    textSecondary: "#6E6E73",
-    textMuted: "#86868B",
-    border: "#DCDCE0",
-    hairline: "#ECECF0",
-    hairlineLight: "#F2F2F7",
+    textSecondary: "#475569",
+    textMuted: "#64748B",
+    border: "#475569",
+    hairline: "#94A3B8",
+    hairlineLight: "#A8B5C6",
     accentBlue: "#007AFF",
     accentTeal: "#0E7490",
     blendBg: "#FAF8FF",
     blendBadgeBg: "#EDE9FE",
-    blendBadgeBorder: "#DDD6FE",
+    blendBadgeBorder: "#C4B5FD",
     blendBadgeText: "#6D28D9",
   };
 
@@ -284,7 +284,7 @@
       drawPill(ctx, cardW - 16, titleH / 2 + 1, countLabel, C.pillBg, C.pillText, 17);
     }
 
-    drawLine(ctx, 0, titleH, cardW, titleH, C.hairline, 1.5);
+    drawLine(ctx, 0, titleH, cardW, titleH, C.border, 2.5);
 
     const xs = [0];
     for (const cw of colWs) xs.push(xs[xs.length - 1] + cw);
@@ -317,17 +317,17 @@
           drawBlendedBadge(ctx, xs[ci] + 8, ry0 + 7);
         }
         if (ci > 0) {
-          drawLine(ctx, xs[ci], ry0 + 8, xs[ci], ry1 - 8, C.hairlineLight, 1.5);
+          drawLine(ctx, xs[ci], ry0, xs[ci], ry1, C.hairlineLight, 2);
         }
       }
 
       if (ri > 0) {
-        drawLine(ctx, 14, ry0, cardW - 14, ry0, C.hairline, 1.5);
+        drawLine(ctx, 0, ry0, cardW, ry0, C.hairline, 2);
       }
     }
 
     ctx.restore();
-    drawRoundedRectStroke(ctx, 0, 0, cardW, totalH, radius, C.border, 2);
+    drawRoundedRectStroke(ctx, 0, 0, cardW, totalH, radius, C.border, 3);
     return canvas;
   }
 
@@ -391,7 +391,7 @@
     if (countLabel) {
       drawPill(ctx, cardW - 14, titleH / 2 + 1, countLabel, C.pillBg, C.pillText, 16);
     }
-    drawLine(ctx, 0, titleH, cardW, titleH, C.hairline, 1.5);
+    drawLine(ctx, 0, titleH, cardW, titleH, C.border, 2.5);
 
     let sy0 = titleH;
     for (let chIdx = 0; chIdx < chunks.length; chIdx++) {
@@ -415,7 +415,7 @@
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(rowLabels[rIdx], labelW / 2, ry0 + rh / 2 + 1);
-          drawLine(ctx, labelW, ry0, labelW, ry1, C.hairline, 1.5);
+          drawLine(ctx, labelW, ry0, labelW, ry1, C.hairline, 2);
         }
 
         for (let cIdx = 0; cIdx < chunk.length; cIdx++) {
@@ -443,21 +443,21 @@
             drawBlendedBadge(ctx, cx0 + Math.floor((colW - 44) / 2), ry0 + 4);
           }
           if (cIdx > 0) {
-            drawLine(ctx, cx0, sy0 + 6, cx0, sy0 + stripH - 6, C.hairlineLight, 1.5);
+            drawLine(ctx, cx0, sy0, cx0, sy0 + stripH, C.hairlineLight, 2);
           }
         }
         if (rIdx > 0) {
-          drawLine(ctx, 0, ry0, cardW, ry0, C.hairline, 1.5);
+          drawLine(ctx, 0, ry0, cardW, ry0, C.hairline, 2);
         }
       }
       if (chIdx < chunks.length - 1) {
-        drawLine(ctx, 0, sy0 + stripH, cardW, sy0 + stripH, C.border, 1.5);
+        drawLine(ctx, 0, sy0 + stripH, cardW, sy0 + stripH, C.border, 2.5);
       }
       sy0 += stripH + 10;
     }
 
     ctx.restore();
-    drawRoundedRectStroke(ctx, 0, 0, cardW, totalH, radius, C.border, 2);
+    drawRoundedRectStroke(ctx, 0, 0, cardW, totalH, radius, C.border, 3);
     return canvas;
   }
 

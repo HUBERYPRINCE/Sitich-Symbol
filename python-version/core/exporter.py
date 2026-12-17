@@ -195,10 +195,10 @@ def _build_vertical4_card(
             if is_blended and ci == 1:
                 _draw_blended_badge(draw, xs[ci] + 6, ry0 + 4, f_badge)
             if ci > 0:
-                draw.line([(xs[ci], ry0), (xs[ci], ry1)], fill=(203, 213, 225), width=2)
-        draw.line([(0, ry0), (card_w - 1, ry0)], fill=(203, 213, 225), width=2)
+                draw.line([(xs[ci], ry0), (xs[ci], ry1)], fill=(148, 163, 184), width=2)
+        draw.line([(0, ry0), (card_w - 1, ry0)], fill=(148, 163, 184), width=2)
 
-    draw.rectangle([0, 0, card_w - 1, total_h - 1], outline=(100, 116, 139), width=3)
+    draw.rectangle([0, 0, card_w - 1, total_h - 1], outline=(51, 65, 85), width=3)
     return card
 
 
@@ -273,14 +273,14 @@ def _build_horizontal_card(
                 _paste_contain(card, item[r_key], (cx0 + 2, ry0 + top_pad, cx1 - 2, ry1 - 2), pad=4)
                 if is_blended and r_idx == 0:
                     _draw_blended_badge(draw, cx0 + (col_w - 44) // 2, ry0 + 4, f_badge)
-                draw.line([(cx0, sy0), (cx0, sy0 + strip_h)], fill=(148, 163, 184), width=2)
-                draw.line([(cx1, sy0), (cx1, sy0 + strip_h)], fill=(148, 163, 184), width=2)
+                draw.line([(cx0, sy0), (cx0, sy0 + strip_h)], fill=(120, 136, 158), width=2)
+                draw.line([(cx1, sy0), (cx1, sy0 + strip_h)], fill=(120, 136, 158), width=2)
 
-            draw.line([(0, ry0), (card_w - 1, ry0)], fill=(148, 163, 184), width=2)
-        draw.line([(0, sy0 + strip_h), (card_w - 1, sy0 + strip_h)], fill=(100, 116, 139), width=2)
+            draw.line([(0, ry0), (card_w - 1, ry0)], fill=(120, 136, 158), width=2)
+        draw.line([(0, sy0 + strip_h), (card_w - 1, sy0 + strip_h)], fill=(71, 85, 105), width=2)
         sy0 += strip_h + 8
 
-    draw.rectangle([0, 0, card_w - 1, total_h - 1], outline=(71, 85, 105), width=3)
+    draw.rectangle([0, 0, card_w - 1, total_h - 1], outline=(51, 65, 85), width=3)
     return card
 
 
