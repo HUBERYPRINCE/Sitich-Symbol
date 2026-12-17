@@ -277,10 +277,54 @@ def merge_singleton(
             raise HTTPException(status_code=404, detail="目标分组不存在。")
 
         moved = singles.pop(s_idx)
+        moved["_prev_suggestion"] = moved.get("suggestion")
         moved["suggestion"] = None
         target_grp["items"].append(moved)
         target_grp["items"].sort(key=lambda it: int(it["row_index"]))
         target_grp["count"] = len(target_grp["items"])
+
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/unmerge-singleton/{job_id}/{file_idx}")
+def unmerge_singleton(
+    job_id: str,
+    file_idx: int,
+    payload: Dict[str, object] = Body(...),
+) -> JSONResponse:
+    row_index = payload.get("row_index")
+    from_group_id = payload.get("from_group_id")
+    if row_index is None or not from_group_id:
+        raise HTTPException(status_code=400, detail="缺少 row_index 或 from_group_id 参数。")
+    try:
+        row_index_int = int(row_index)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="row_index 必须是整数。")
+
+    with _JOB_LOCK:
+        records = _JOB_STORE.get(job_id)
+        if records is None:
+            raise HTTPException(status_code=404, detail="分析会话已过期或不存在，请重新上传图纸。")
+        if file_idx < 0 or file_idx >= len(records):
+            raise HTTPException(status_code=404, detail="指定的文件序号不存在。")
+        rec = records[file_idx]
+        if not rec.get("ok"):
+            raise HTTPException(status_code=400, detail=str(rec.get("error") or "该文件未能成功解析"))
+
+        singles: List[Dict[str, object]] = rec["singles"]
+        groups: List[Dict[str, object]] = rec["groups"]
+        src_grp = next((g for g in groups if g["group_id"] == str(from_group_id)), None)
+        if src_grp is None:
+            raise HTTPException(status_code=404, detail="源分组不存在。")
+        m_idx = next((i for i, it in enumerate(src_grp["items"]) if int(it["row_index"]) == row_index_int), -1)
+        if m_idx < 0:
+            raise HTTPException(status_code=404, detail="未在该分组中找到该条目。")
+
+        restored = src_grp["items"].pop(m_idx)
+        restored["suggestion"] = restored.pop("_prev_suggestion", None)
+        src_grp["count"] = len(src_grp["items"])
+        singles.append(restored)
+        singles.sort(key=lambda it: int(it["row_index"]))
 
     return JSONResponse({"ok": True})
 

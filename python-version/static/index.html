@@ -396,24 +396,51 @@
     margin-bottom: 2px;
   }
   .v4-table tr.suggest-row td {
+    background: #f8fafc;
+    padding: 5px 8px;
+    border-top: 1px dashed #cbd5e1;
+  }
+  .v4-table tr.suggest-row.has-hint td {
     background: #fffbeb;
-    padding: 4px 8px;
     border-top: 1px dashed #fcd34d;
   }
   .suggest-inner {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
     font-size: 11px;
+    color: var(--muted);
+  }
+  .suggest-hint {
     color: #92400e;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .merge-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .merge-group-select {
+    height: 24px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--text);
+    font-size: 11px;
+    padding: 0 4px;
+    font-family: inherit;
+    max-width: 84px;
   }
   .suggest-merge-btn {
-    border: 1px solid #d97706;
-    background: #fef3c7;
-    color: #92400e;
-    border-radius: 5px;
+    border: 1px solid #2563eb;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 6px;
     padding: 2px 8px;
+    height: 24px;
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
@@ -421,12 +448,38 @@
     white-space: nowrap;
   }
   .suggest-merge-btn:hover {
+    background: #2563eb;
+    color: #fff;
+  }
+  .has-hint .suggest-merge-btn {
+    border-color: #d97706;
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .has-hint .suggest-merge-btn:hover {
     background: #d97706;
     color: #fff;
   }
-  .suggest-merge-btn:disabled {
+  .suggest-merge-btn:disabled, .unmerge-btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+  }
+  .unmerge-btn {
+    display: block;
+    margin: 3px auto 0;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #475569;
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 10px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .unmerge-btn:hover {
+    border-color: #dc2626;
+    color: #dc2626;
+    background: #fef2f2;
   }
 
   /* Layout: horizontal4 & compact2 */
@@ -754,7 +807,7 @@
         html += `<div class="grid-vertical4">`;
         for (const g of file.groups) {
           const tag = g.tag ? ` · ${escapeHtml(g.tag)}` : "";
-          html += renderVertical4Card(`${g.group_id}（${g.count}色${tag}）`, g.items, file.header_urls, "");
+          html += renderVertical4Card(`${g.group_id}（${g.count}色${tag}）`, g.items, file.header_urls, "", { groupId: g.group_id });
         }
         html += `</div>`;
       } else {
@@ -762,7 +815,7 @@
         const compact = activeLayout === "compact2";
         for (const g of file.groups) {
           const tag = g.tag ? ` · ${escapeHtml(g.tag)}` : "";
-          html += renderStripCard(`${g.group_id}（${g.count}色${tag}）`, g.items, compact, "");
+          html += renderStripCard(`${g.group_id}（${g.count}色${tag}）`, g.items, compact, "", { groupId: g.group_id });
         }
         html += `</div>`;
       }
@@ -772,7 +825,9 @@
     // 2. Singles section
     if (file.singles.length > 0) {
       const suggestCount = file.singles.filter((it) => it.suggestion).length;
-      const suggestTip = suggestCount > 0 ? ` · 发现 ${suggestCount} 个疑似变体，可一键确认合入` : "";
+      const suggestTip = file.groups.length > 0
+        ? ` · ${suggestCount > 0 ? `发现 ${suggestCount} 个疑似变体，` : ""}可手动选择目标组并合入`
+        : "";
       html += `<div class="section-box">`;
       html += `<h2 class="section-title"><span class="section-bar slate"></span>独立符号区（仅出现 1 次，共 ${file.singles.length} 色${suggestTip}）</h2>`;
       if (activeLayout === "vertical4") {
@@ -781,12 +836,18 @@
         const chunkSz = Math.ceil(file.singles.length / nCols);
         for (let i = 0; i < file.singles.length; i += chunkSz) {
           const chunk = file.singles.slice(i, i + chunkSz);
-          html += renderVertical4Card(`独立符号 ${i + 1}~${i + chunk.length}`, chunk, file.header_urls, "slate", true);
+          html += renderVertical4Card(`独立符号 ${i + 1}~${i + chunk.length}`, chunk, file.header_urls, "slate", {
+            isSingles: true,
+            allGroups: file.groups,
+          });
         }
         html += `</div>`;
       } else {
         html += `<div class="grid-strips">`;
-        html += renderStripCard(`独立符号汇总（共 ${file.singles.length} 色）`, file.singles, activeLayout === "compact2", "slate", true);
+        html += renderStripCard(`独立符号汇总（共 ${file.singles.length} 色）`, file.singles, activeLayout === "compact2", "slate", {
+          isSingles: true,
+          allGroups: file.groups,
+        });
         html += `</div>`;
       }
       html += `</div>`;
@@ -804,7 +865,20 @@
     previewArea.innerHTML = html;
   }
 
-  function renderVertical4Card(title, items, headerUrls, headVariant, showSuggestions = false) {
+  function buildGroupSelectOptions(allGroups, suggestedGroupId) {
+    let opts = suggestedGroupId ? "" : `<option value="">选组...</option>`;
+    for (const g of allGroups) {
+      const selected = g.group_id === suggestedGroupId ? " selected" : "";
+      const tag = g.tag ? ` (${g.tag})` : "";
+      opts += `<option value="${escapeHtml(g.group_id)}"${selected}>${escapeHtml(g.group_id)}${escapeHtml(tag)}</option>`;
+    }
+    return opts;
+  }
+
+  function renderVertical4Card(title, items, headerUrls, headVariant, opts = {}) {
+    const isSingles = !!opts.isSingles;
+    const allGroups = opts.allGroups || [];
+    const groupId = opts.groupId || "";
     const hClass = headVariant ? ` ${headVariant}` : "";
     let thead = `<thead><tr>`;
     if (headerUrls) {
@@ -820,18 +894,29 @@
     let tbody = `<tbody>`;
     for (const it of items) {
       const b = !!it.is_blended;
+      const unmergeHtml =
+        groupId && it._manual_merged
+          ? `<button type="button" class="unmerge-btn" data-unmerge-row="${it.row_index}" data-from-group="${escapeHtml(groupId)}">撤回</button>`
+          : "";
       tbody += `<tr class="${b ? "blended-row" : ""}">
-        <td><img class="${b ? "tall" : ""}" src="${it.seq_url}" alt="序号" /></td>
+        <td><img class="${b ? "tall" : ""}" src="${it.seq_url}" alt="序号" />${unmergeHtml}</td>
         <td>${b ? `<span class="blend-badge">合股</span>` : ""}<img class="${b ? "sym-tall" : ""}" src="${it.fabric_url}" alt="印布" /></td>
         <td><img class="${b ? "sym-tall" : ""}" src="${it.chart_url}" alt="图纸" /></td>
         <td><img class="${b ? "tall" : ""}" src="${it.dmc_url}" alt="DMC" /></td>
       </tr>`;
-      if (showSuggestions && it.suggestion) {
-        tbody += `<tr class="suggest-row">
+      if (isSingles && allGroups.length > 0) {
+        const sug = it.suggestion;
+        const hintHtml = sug
+          ? `<span class="suggest-hint">疑似 ${escapeHtml(sug.group_id)}（${sug.score}%）</span>`
+          : `<span>手动入组</span>`;
+        tbody += `<tr class="suggest-row${sug ? " has-hint" : ""}">
           <td colspan="4">
             <div class="suggest-inner">
-              <span>疑似 <b>${escapeHtml(it.suggestion.group_id)}</b>（相似度 ${it.suggestion.score}%）</span>
-              <button type="button" class="suggest-merge-btn" data-row-index="${it.row_index}" data-target-group="${escapeHtml(it.suggestion.group_id)}">确认合入</button>
+              ${hintHtml}
+              <span class="merge-controls">
+                <select class="merge-group-select" aria-label="选择目标分组">${buildGroupSelectOptions(allGroups, sug ? sug.group_id : "")}</select>
+                <button type="button" class="suggest-merge-btn" data-row-index="${it.row_index}">合入</button>
+              </span>
             </div>
           </td>
         </tr>`;
@@ -845,7 +930,10 @@
     </div>`;
   }
 
-  function renderStripCard(title, items, compact, headVariant, showSuggestions = false) {
+  function renderStripCard(title, items, compact, headVariant, opts = {}) {
+    const isSingles = !!opts.isSingles;
+    const allGroups = opts.allGroups || [];
+    const groupId = opts.groupId || "";
     const hClass = headVariant ? ` ${headVariant}` : "";
     const maxCols = 16;
     let bodyHtml = "";
@@ -861,7 +949,11 @@
       bodyHtml += `<tr class="sub-band">${compact ? "" : `<th class="row-lbl">序号</th>`}` +
         chunk.map((it) => {
           const b = !!it.is_blended;
-          return `<td class="${b ? "blended-cell" : ""}"><img class="txt${b ? " tall" : ""}" src="${it.seq_url}" alt="序号" /></td>`;
+          const unmergeHtml =
+            groupId && it._manual_merged
+              ? `<button type="button" class="unmerge-btn" data-unmerge-row="${it.row_index}" data-from-group="${escapeHtml(groupId)}">撤回</button>`
+              : "";
+          return `<td class="${b ? "blended-cell" : ""}"><img class="txt${b ? " tall" : ""}" src="${it.seq_url}" alt="序号" />${unmergeHtml}</td>`;
         }).join("") +
         `</tr>`;
       if (!compact) {
@@ -875,11 +967,19 @@
           }).join("") +
           `</tr>`;
       }
-      if (showSuggestions && chunk.some((it) => it.suggestion)) {
-        bodyHtml += `<tr>${compact ? "" : `<th class="row-lbl">疑似</th>`}` +
+      if (isSingles && allGroups.length > 0) {
+        bodyHtml += `<tr>${compact ? "" : `<th class="row-lbl">入组</th>`}` +
           chunk.map((it) => {
-            if (!it.suggestion) return `<td></td>`;
-            return `<td style="background:#fffbeb;padding:3px 2px;"><button type="button" class="suggest-merge-btn" data-row-index="${it.row_index}" data-target-group="${escapeHtml(it.suggestion.group_id)}" title="相似度 ${it.suggestion.score}%">合入 ${escapeHtml(it.suggestion.group_id)}</button></td>`;
+            const sug = it.suggestion;
+            const bg = sug ? "background:#fffbeb;" : "background:#f8fafc;";
+            const hint = sug ? `<div class="suggest-hint" style="font-size:10px;margin-bottom:2px;">疑似${escapeHtml(sug.group_id)}(${sug.score}%)</div>` : "";
+            return `<td style="${bg}padding:3px 2px;" class="${sug ? "has-hint" : ""}">
+              ${hint}
+              <span class="merge-controls" style="flex-direction:column;gap:2px;">
+                <select class="merge-group-select" style="max-width:64px;height:20px;font-size:10px;">${buildGroupSelectOptions(allGroups, sug ? sug.group_id : "")}</select>
+                <button type="button" class="suggest-merge-btn" style="height:20px;padding:1px 6px;font-size:10px;" data-row-index="${it.row_index}">合入</button>
+              </span>
+            </td>`;
           }).join("") +
           `</tr>`;
       }
@@ -892,39 +992,86 @@
   }
 
   previewArea.addEventListener("click", async (e) => {
-    const btn = e.target.closest(".suggest-merge-btn");
-    if (!btn || !currentJobId) return;
-    const file = filesData[activeIdx];
-    if (!file || !file.ok) return;
-    const rowIndex = Number(btn.dataset.rowIndex);
-    const targetGroupId = btn.dataset.targetGroup;
-    btn.disabled = true;
-    try {
-      const resp = await fetch(`/api/merge-singleton/${currentJobId}/${activeIdx}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ row_index: rowIndex, target_group_id: targetGroupId }),
-      });
-      if (!resp.ok) {
-        const err = await resp.text();
-        throw new Error(err || "合入失败");
+    const mergeBtn = e.target.closest(".suggest-merge-btn");
+    if (mergeBtn && currentJobId) {
+      const file = filesData[activeIdx];
+      if (!file || !file.ok) return;
+      const rowIndex = Number(mergeBtn.dataset.rowIndex);
+      const wrap = mergeBtn.closest(".merge-controls");
+      const sel = wrap ? wrap.querySelector(".merge-group-select") : null;
+      const targetGroupId = sel ? sel.value : mergeBtn.dataset.targetGroup;
+      if (!targetGroupId) return;
+      mergeBtn.disabled = true;
+      try {
+        const resp = await fetch(`/api/merge-singleton/${currentJobId}/${activeIdx}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ row_index: rowIndex, target_group_id: targetGroupId }),
+        });
+        if (!resp.ok) {
+          const err = await resp.text();
+          throw new Error(err || "合入失败");
+        }
+        const sIdx = file.singles.findIndex((it) => it.row_index === rowIndex);
+        const targetGroup = file.groups.find((g) => g.group_id === targetGroupId);
+        if (sIdx >= 0 && targetGroup) {
+          const [moved] = file.singles.splice(sIdx, 1);
+          moved._manual_merged = true;
+          moved._prev_suggestion = moved.suggestion || null;
+          moved.suggestion = null;
+          targetGroup.items.push(moved);
+          targetGroup.items.sort((a, b) => a.row_index - b.row_index);
+          targetGroup.count = targetGroup.items.length;
+          file.stats.single_count = file.singles.length;
+          file.stats.grouped_items = file.stats.total_main - file.singles.length;
+          renderFileTabs();
+          renderActiveFile();
+        }
+      } catch (err) {
+        mergeBtn.disabled = false;
+        alert("合入失败：" + err.message);
       }
-      const sIdx = file.singles.findIndex((it) => it.row_index === rowIndex);
-      const targetGroup = file.groups.find((g) => g.group_id === targetGroupId);
-      if (sIdx >= 0 && targetGroup) {
-        const [moved] = file.singles.splice(sIdx, 1);
-        moved.suggestion = null;
-        targetGroup.items.push(moved);
-        targetGroup.items.sort((a, b) => a.row_index - b.row_index);
-        targetGroup.count = targetGroup.items.length;
-        file.stats.single_count = file.singles.length;
-        file.stats.grouped_items = file.stats.total_main - file.singles.length;
-        renderFileTabs();
-        renderActiveFile();
+      return;
+    }
+
+    const unmergeBtn = e.target.closest(".unmerge-btn");
+    if (unmergeBtn && currentJobId) {
+      const file = filesData[activeIdx];
+      if (!file || !file.ok) return;
+      const rowIndex = Number(unmergeBtn.dataset.unmergeRow);
+      const fromGroupId = unmergeBtn.dataset.fromGroup;
+      unmergeBtn.disabled = true;
+      try {
+        const resp = await fetch(`/api/unmerge-singleton/${currentJobId}/${activeIdx}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ row_index: rowIndex, from_group_id: fromGroupId }),
+        });
+        if (!resp.ok) {
+          const err = await resp.text();
+          throw new Error(err || "撤回失败");
+        }
+        const grp = file.groups.find((g) => g.group_id === fromGroupId);
+        if (grp) {
+          const mIdx = grp.items.findIndex((it) => it.row_index === rowIndex);
+          if (mIdx >= 0) {
+            const [restored] = grp.items.splice(mIdx, 1);
+            restored.suggestion = restored._prev_suggestion || null;
+            delete restored._manual_merged;
+            delete restored._prev_suggestion;
+            grp.count = grp.items.length;
+            file.singles.push(restored);
+            file.singles.sort((a, b) => a.row_index - b.row_index);
+            file.stats.single_count = file.singles.length;
+            file.stats.grouped_items = file.stats.total_main - file.singles.length;
+            renderFileTabs();
+            renderActiveFile();
+          }
+        }
+      } catch (err) {
+        unmergeBtn.disabled = false;
+        alert("撤回失败：" + err.message);
       }
-    } catch (err) {
-      btn.disabled = false;
-      alert("合入失败：" + err.message);
     }
   });
 

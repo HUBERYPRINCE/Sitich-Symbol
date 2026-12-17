@@ -452,6 +452,88 @@
     border-radius: 999px;
     margin-bottom: 3px;
   }
+  .v4-table tr.suggest-row td {
+    background: #f8fafc;
+    padding: 5px 8px;
+    border-top: 1px dashed #cbd5e1;
+  }
+  .v4-table tr.suggest-row.has-hint td {
+    background: #fffbeb;
+    border-top: 1px dashed #fcd34d;
+  }
+  .suggest-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .suggest-hint {
+    color: #92400e;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .merge-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .merge-group-select {
+    height: 24px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--text);
+    font-size: 11px;
+    padding: 0 4px;
+    font-family: inherit;
+    max-width: 84px;
+  }
+  .suggest-merge-btn {
+    border: 1px solid #2563eb;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 6px;
+    padding: 2px 8px;
+    height: 24px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .suggest-merge-btn:hover {
+    background: #2563eb;
+    color: #fff;
+  }
+  .has-hint .suggest-merge-btn {
+    border-color: #d97706;
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .has-hint .suggest-merge-btn:hover {
+    background: #d97706;
+    color: #fff;
+  }
+  .unmerge-btn {
+    display: block;
+    margin: 3px auto 0;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #475569;
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 10px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .unmerge-btn:hover {
+    border-color: #dc2626;
+    color: #dc2626;
+    background: #fef2f2;
+  }
 
   /* Layout: horizontal4 & compact2 (iOS Minimalist Strips) */
   .grid-strips {
@@ -529,36 +611,6 @@
   }
   .strip-table img.txt.tall {
     height: 48px;
-  }
-  .v4-table tr.suggest-row td {
-    background: #f0f7ff;
-    padding: 4px 8px;
-    font-size: 11px;
-    color: #1e40af;
-    border-top: none;
-  }
-  .suggest-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-  }
-  .suggest-merge-btn {
-    border: 1px solid #93c5fd;
-    background: #fff;
-    color: #1d4ed8;
-    border-radius: 6px;
-    padding: 2px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-    font-family: inherit;
-    white-space: nowrap;
-  }
-  .suggest-merge-btn:hover {
-    background: #2563eb;
-    color: #fff;
-    border-color: #2563eb;
   }
 </style>
 </head>

@@ -589,10 +589,10 @@
       fZero[i] = v;
       fZeroSq += v * v;
     }
-    const fZeroNorm = Math.sqrt(fZeroSq) + 1e-6;
     return {
+      f,
       fZero,
-      fZeroNorm,
+      fZeroSq,
       gxn,
       gyn,
       fp: padZero(f, S, pad),
@@ -742,18 +742,25 @@
       };
     });
 
+    const softCache = new Map();
+    function getSoft(rowIdx) {
+      if (!softCache.has(rowIdx)) {
+        softCache.set(rowIdx, prepareSoftTemplates(feats[rowIdx].mask));
+      }
+      return softCache.get(rowIdx);
+    }
+
     const singlesOut = singleIndices.map((idx) => {
       const item = cleanRow(mainRows[idx]);
       item.suggestion = null;
       const feat = feats[idx];
       if (feat.kind === "symbol" && feat.mask && multiGroups.length > 0) {
-        const sSoft = prepareSoftTemplates(feat.mask);
+        const sSoft = getSoft(idx);
         const sSymPos = symIndices.indexOf(idx);
         let bestG = -1;
         let bestScore = 0.0;
         for (let gi = 0; gi < multiGroups.length; gi++) {
           const members = multiGroups[gi].members;
-          // Only suggest symbol groups (not solid/diag special groups)
           if (!members.length || feats[members[0]].kind !== "symbol") continue;
           const sampleMembers = members.slice(0, 3);
           let grpBest = 0.0;
@@ -763,7 +770,7 @@
             if (sSymPos >= 0 && mSymPos >= 0) {
               origScore = simMat[sSymPos * nSyms + mSymPos];
             }
-            const mSoft = prepareSoftTemplates(feats[mIdx].mask);
+            const mSoft = getSoft(mIdx);
             let softScore = 0.0;
             const arRatio = Math.min(sSoft.aspect, mSoft.aspect) / Math.max(sSoft.aspect, mSoft.aspect, 1e-6);
             if (arRatio >= 0.65) {
@@ -777,7 +784,7 @@
             bestG = gi;
           }
         }
-        if (bestG >= 0 && bestScore >= 0.58) {
+        if (bestG >= 0 && bestScore >= 0.68) {
           item.suggestion = {
             group_id: groupsOut[bestG].group_id,
             score: Math.round(bestScore * 100),

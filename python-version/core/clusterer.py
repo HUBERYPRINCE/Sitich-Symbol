@@ -188,7 +188,7 @@ def _bbox_norm_mask(mask: np.ndarray) -> Tuple[np.ndarray, float]:
     oy = (48 - nh) // 2
     ox = (48 - nw) // 2
     canvas[oy : oy + nh, ox : ox + nw] = resized
-    return canvas, float(bh) / float(bw)
+    return canvas, float(bw) / float(bh)
 
 
 def _prepare_soft_templates(mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
@@ -339,7 +339,6 @@ def cluster_symbol_rows(main_rows: List[Dict[str, object]]) -> Dict[str, object]
             }
         )
 
-    # Top-1 stroke-tolerant suggestion for each symbol singleton (e.g. bold vs thin font variants)
     sym_pos_by_row = {row_idx: pos for pos, row_idx in enumerate(sym_indices)}
     soft_cache: Dict[int, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]] = {}
 
@@ -374,7 +373,7 @@ def cluster_symbol_rows(main_rows: List[Dict[str, object]]) -> Dict[str, object]
                 if group_best > best_score:
                     best_score = group_best
                     best_group_id = group_id
-            if best_group_id is not None and best_score >= 0.58:
+            if best_group_id is not None and best_score >= 0.68:
                 item["suggestion"] = {
                     "group_id": best_group_id,
                     "score": int(round(best_score * 100)),
